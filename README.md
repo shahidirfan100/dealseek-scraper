@@ -1,19 +1,19 @@
 ## What does DealSeek Scraper do?
 
-DealSeek Scraper turns DealSeek deal pages into a clean dataset of products, prices, promo codes, and coupons. Paste a collection URL such as `https://sa.dealseek.com/collections/top_50` and get every deal on that page with the discounted price, the list price, the discount percentage, the Amazon link, ratings, and stock signals.
+DealSeek Scraper turns DealSeek deal pages into a structured dataset of products, prices, promo codes, and coupons. Paste a collection URL such as `https://sa.dealseek.com/collections/top_50` and get every deal on that page with the discounted price, the list price, the discount percentage, the Amazon link, ratings, and deal flags.
 
-It reads the same live deal feed the DealSeek website shows, across ten Amazon marketplaces, so you can collect the Top 50 collection in Saudi Arabia, a beauty collection in Germany, a brand page in the United States, or keyword results for any product. No browser, no login, and no proxy needed.
+It reads the same live feed the DealSeek website shows, across ten Amazon marketplaces, so you can collect the Top 50 collection in Saudi Arabia, a beauty collection in Germany, a brand page in the United States, or keyword results for any product. You do not need a login, and the proxy setting is off by default.
 
 Typical uses: price monitoring feeds, deal newsletters, affiliate catalogs, and market research on discount depth by category.
 
 ## Why use DealSeek Scraper?
 
-- Live deal data, not a stale HTML copy. Every row is read from the feed the site serves, with the current price and the current promo code.
+- Every row comes from the feed the site serves now, with the current price and the current promo code.
 - Ten marketplaces in one actor: SA, US, UK, DE, FR, IT, ES, CA, AU, and SG. Each run carries the local currency and the matching Amazon storefront link.
 - Promo codes and coupons on the same row, separated, so you can filter typed codes from clip-at-checkout coupons.
 - Filters that match what DealSeek actually stores: promo code, coupon, and a minimum discount percentage.
 - Collections, brand pages, product pages, and keyword search from a single input field.
-- Duplicate deals are removed by DealSeek's own deal identity, so overlapping URLs never produce double rows.
+- DealSeek's own deal identity removes duplicates, so overlapping URLs never produce double rows.
 
 ## What data can you extract?
 
@@ -31,7 +31,7 @@ Typical uses: price monitoring feeds, deal newsletters, affiliate catalogs, and 
 | Dates              | `createdAt`, `lastUpdated`, `expiredAt`                                                                                                                      |
 | Media              | `image`                                                                                                                                                      |
 
-Fields that have no value for a deal are left out of that row instead of being padded with empty strings.
+The actor leaves out fields that have no value for a deal instead of padding the row with empty strings.
 
 ## How to use DealSeek Scraper
 
@@ -161,7 +161,7 @@ Accepted URL forms: a collection page, a promo codes page, a brand page, a produ
 }
 ```
 
-When URLs from different markets are mixed, each URL keeps its own marketplace, and `market` and `currency` on each row show which one produced it.
+When you mix URLs from different markets, each URL keeps its own marketplace, and `market` and `currency` on each row show which one produced it.
 
 ## Sample output
 
@@ -214,11 +214,11 @@ DealSeek only lists deals that are live in that market. A narrow product in a sm
 
 ### Why is a field missing from some rows?
 
-Fields such as `couponValue`, `color`, or `expiredAt` only appear when DealSeek has that value. Empty fields are omitted per row.
+Fields such as `couponValue`, `color`, or `expiredAt` only appear when DealSeek has that value, and the actor leaves empty fields out of that row.
 
 ### Can I run this on a schedule?
 
-Yes. Save the input as a task and schedule it hourly or daily. Duplicate deals across runs are deduplicated by `dealId` in each dataset.
+Yes. Save the input as a task and schedule it hourly or daily. Every row carries `dealId`, so you can dedupe across runs.
 
 ### Can I export to CSV or Excel?
 
@@ -226,7 +226,7 @@ Yes. Apify datasets export to JSON, CSV, Excel, XML, and HTML.
 
 ### Does it scrape product reviews?
 
-No. The actor collects deal and product fields. Ratings and rating counts are included as they appear on the deal.
+No. The actor collects deal and product fields, and it copies ratings and rating counts as DealSeek shows them.
 
 ## Integrations
 

@@ -23,7 +23,7 @@
         "category": {
             "title": "Category",
             "type": "string",
-            "description": "Amazon category name, for example Beauty, Electronics, or Home & Kitchen. Applied to feed, brand, and search runs.",
+            "description": "Amazon category name, for example Beauty, Electronics, or Home & Kitchen. The actor applies it to feed, brand, and search runs.",
             "editor": "textfield"
         },
         "market": {
@@ -104,7 +104,7 @@
         "proxyConfiguration": {
             "title": "Proxy configuration",
             "type": "object",
-            "description": "Off by default. The DealSeek data API answers direct requests, so a proxy is only needed if your network blocks it.",
+            "description": "Off by default. DealSeek answers direct requests, so you only need a proxy if your network blocks it.",
             "editor": "proxy",
             "default": {
                 "useApifyProxy": false
