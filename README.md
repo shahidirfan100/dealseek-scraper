@@ -22,7 +22,7 @@ Typical uses: price monitoring feeds, deal newsletters, affiliate catalogs, and 
 | Identity           | `dealId`, `asin`, `parentAsin`, `title`                                                                                                                      |
 | Brand and taxonomy | `brandName`, `category`, `subcategory`, `color`, `size`, `availableSizes`                                                                                    |
 | Money              | `price`, `discountedPrice`, `listPrice`, `discountPercentage`, `stackingDiscountPercentage`, `priceDropPercentage`, `listPriceSavingsPercentage`, `currency` |
-| Codes              | `promoCode`, `promoCodes`, `couponValue`, `hasPromoCode`, `hasCoupon`, `discountTypes`                                                                       |
+| Codes              | `promoCode`, `couponValue`, `hasPromoCode`, `hasCoupon`, `discountTypes`                                                                                     |
 | Deal flags         | `hasLightningDeal`, `hasPriceDrop`, `hasBrandDeal`, `isAmazonChoice`, `isFba`                                                                                |
 | Merchant           | `merchantName`, `merchantId`                                                                                                                                 |
 | Social proof       | `avgRating`, `ratingsCount`, `likesCount`, `boughtPastMonth`                                                                                                 |
@@ -81,7 +81,6 @@ Accepted URL forms: a collection page, a promo codes page, a brand page, a produ
 | `listPriceSavingsPercentage` | Number  | Savings against the list price              |
 | `currency`                   | String  | Marketplace currency                        |
 | `promoCode`                  | String  | Primary promo code                          |
-| `promoCodes`                 | Array   | Every code on the deal                      |
 | `couponValue`                | String  | Coupon text, for example `20%`              |
 | `hasPromoCode`               | Boolean | Deal carries a typed code                   |
 | `hasCoupon`                  | Boolean | Deal carries a checkout coupon              |

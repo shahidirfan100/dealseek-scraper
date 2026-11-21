@@ -83,7 +83,7 @@ Two sentinels exist in the payload and are dropped instead of shipped:
 | `asin` / `parentAsin`                               | `asin` / `parent_asin`                                      |
 | `price` / `discountedPrice` / `listPrice`           | `price` / `discounted_price` / `list_price`                 |
 | `discountPercentage` / `stackingDiscountPercentage` | `discount_percentage` / `stacking_discount_percentage`      |
-| `promoCode` / `promoCodes`                          | `promo_code`, `codes[]`                                     |
+| `promoCode`                                         | `promo_code`, falling back to the first entry of `codes[]`  |
 | `couponValue` / `hasCoupon`                         | `coupon_value` / `has_coupon`                               |
 | `amazonUrl`                                         | built from the marketplace code (`SA` to `www.amazon.sa`)   |
 | `dealUrl`                                           | built from the start URL host (`sa.dealseek.com/dp/{asin}`) |

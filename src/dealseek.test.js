@@ -129,7 +129,6 @@ describe('normalizeDeal', () => {
             discountPercentage: 67.79,
             currency: 'SAR',
             promoCode: 'NOVSAVING10',
-            promoCodes: ['NOVSAVING10', 'EXTRA5'],
             hasPromoCode: true,
             dealUrl: 'https://sa.dealseek.com/dp/B07T5BN3P2',
             amazonUrl: 'https://www.amazon.sa/dp/B07T5BN3P2',

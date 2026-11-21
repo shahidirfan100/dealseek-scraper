@@ -218,7 +218,6 @@ export function normalizeDeal(deal, { market, currency, marketplaceId, siteHost 
         listPriceSavingsPercentage: positiveRound(deal.list_price_savings_percentage),
 
         promoCode: codes[0],
-        promoCodes: codes.length > 1 ? codes : undefined,
         couponValue: text(deal.coupon_value),
         hasPromoCode: deal.has_promo_code === true,
         hasCoupon: deal.has_coupon === true,
