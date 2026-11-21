@@ -1,0 +1,179 @@
+import { Actor, Dataset, log } from 'apify';
+
+import {
+    ACCEPTED_FORMS,
+    buildRequest,
+    buildSearchRequest,
+    createClient,
+    fetchJson,
+    InputError,
+    marketFromHost,
+    MARKETS,
+    normalizeDeal,
+    parseTarget,
+    passesFilters,
+    sortRows,
+} from './dealseek.js';
+
+const DEFAULTS = {
+    maxItems: 20,
+    maxPages: 5,
+    sortBy: 'recommended',
+    market: 'SA',
+};
+
+const toList = (value) => {
+    if (Array.isArray(value)) return value.map((item) => String(item ?? '').trim()).filter(Boolean);
+    if (typeof value === 'string' && value.trim()) return [value.trim()];
+    return [];
+};
+
+const targetKey = (target) => JSON.stringify(target);
+
+function describeTarget(target) {
+    if (target.kind === 'search') return `search "${target.query}"`;
+    if (target.kind === 'collection') return `collection ${target.slug}`;
+    if (target.kind === 'brand') return `brand ${target.name}`;
+    if (target.kind === 'asin') return `ASIN ${target.asin}`;
+    return `${target.feed} feed`;
+}
+
+async function main() {
+    const input = (await Actor.getInput()) ?? {};
+
+    const startUrls = toList(input.startUrls);
+    const query = typeof input.query === 'string' ? input.query.trim() : '';
+    const category = typeof input.category === 'string' ? input.category.trim() : '';
+
+    const targets = [];
+    const seenTargets = new Set();
+    const addTarget = (target) => {
+        const key = targetKey(target);
+        if (seenTargets.has(key)) return;
+        seenTargets.add(key);
+        targets.push(target);
+    };
+
+    // A supplied query wins over URLs: the schema also ships a default URL, so mixing both would
+    // silently append a collection to every keyword run.
+    if (query) {
+        targets.push({ kind: 'search', query });
+    } else if (startUrls.length) {
+        for (const raw of startUrls) addTarget(parseTarget(raw));
+    } else if (category) {
+        addTarget({ kind: 'feed', feed: 'explore', category });
+    }
+
+    if (!targets.length) {
+        throw new InputError(
+            `Nothing to scrape. Provide a start URL, a query, or a category. Accepted start URLs: ${ACCEPTED_FORMS}`,
+        );
+    }
+
+    const defaultMarket = String(input.market ?? DEFAULTS.market).toUpperCase();
+    if (!MARKETS[defaultMarket]) {
+        throw new InputError(
+            `Market "${defaultMarket}" is not supported. Use one of: ${Object.keys(MARKETS).join(', ')}.`,
+        );
+    }
+
+    // Each URL keeps its own market, so one run can compare marketplaces.
+    for (const target of targets) {
+        target.market = marketFromHost(target.host) ?? defaultMarket;
+        if (!MARKETS[target.market]) {
+            throw new InputError(`Market "${target.market}" is not supported.`);
+        }
+    }
+
+    const maxItems = Number(input.maxItems) > 0 ? Number(input.maxItems) : DEFAULTS.maxItems;
+    const maxPages = Number(input.maxPages) > 0 ? Number(input.maxPages) : DEFAULTS.maxPages;
+    const sortBy = input.sortBy || DEFAULTS.sortBy;
+    const filters = {
+        onlyPromoCodes: input.onlyPromoCodes === true,
+        onlyCoupons: input.onlyCoupons === true,
+        minDiscountPercent: Number(input.minDiscountPercent) > 0 ? Number(input.minDiscountPercent) : 0,
+    };
+
+    let proxyUrl;
+    if (input.proxyConfiguration) {
+        const proxyConfiguration = await Actor.createProxyConfiguration(input.proxyConfiguration);
+        proxyUrl = await proxyConfiguration?.newUrl();
+    }
+
+    const client = createClient({ proxyUrl });
+    const seenDeals = new Set();
+    let totalSaved = 0;
+
+    const markets = [...new Set(targets.map((target) => target.market))];
+    log.info(`Market(s) ${markets.join(', ')}, ${targets.length} source(s), up to ${maxItems} deals`);
+
+    for (const target of targets) {
+        if (totalSaved >= maxItems) break;
+        const label = describeTarget(target);
+
+        for (let page = 1; page <= maxPages; page++) {
+            let request =
+                target.kind === 'search'
+                    ? buildSearchRequest(target.query, { sortBy, page })
+                    : buildRequest(target, { sortBy, page });
+
+            if (target.kind !== 'collection' && category) {
+                const withCategory = new URL(request);
+                withCategory.searchParams.set('category', category);
+                request = withCategory.toString();
+            }
+
+            const response = await fetchJson(client, request, { market: target.market });
+            if (response.notFound) {
+                throw new InputError(`DealSeek has no ${label}. Check the URL or collection slug and try again.`);
+            }
+            if (!response.deals.length) break;
+
+            const pageRows = [];
+            for (const deal of response.deals) {
+                if (totalSaved + pageRows.length >= maxItems) break;
+                const row = normalizeDeal(deal, {
+                    market: target.market,
+                    currency: response.currency,
+                    marketplaceId: response.marketplaceId,
+                    siteHost: target.host || MARKETS[target.market].site,
+                });
+                if (!row) continue;
+
+                const key = row.dealId || row.asin;
+                if (seenDeals.has(key) || !passesFilters(row, filters)) continue;
+
+                seenDeals.add(key);
+                pageRows.push(row);
+            }
+
+            // Push every finished page so a later failure cannot lose earlier progress.
+            if (pageRows.length) {
+                await Dataset.pushData(sortRows(pageRows, sortBy));
+                totalSaved += pageRows.length;
+                log.info(`Saved ${pageRows.length} deal(s) from ${label}. Total: ${totalSaved}/${maxItems}`);
+            }
+
+            if (totalSaved >= maxItems) break;
+            if (response.hasNext === false || response.deals.length < (target.kind === 'collection' ? 50 : 100)) break;
+        }
+    }
+
+    if (!totalSaved) {
+        log.warning(
+            'No deals matched. Try removing filters, lowering minDiscountPercent, changing the market, or a different collection.',
+        );
+    }
+    log.info(`Done | saved=${totalSaved} | sources=${targets.length}`);
+}
+
+await Actor.init();
+let exitCode = 0;
+try {
+    await main();
+} catch (error) {
+    exitCode = 1;
+    if (error instanceof InputError) log.error(error.message);
+    else log.exception(error, 'Scrape failed');
+}
+await Actor.exit({ exitCode });

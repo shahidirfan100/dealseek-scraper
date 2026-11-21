@@ -1,0 +1,115 @@
+{
+    "title": "DealSeek Scraper Input",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {
+        "startUrls": {
+            "title": "DealSeek URLs",
+            "type": "array",
+            "description": "Collection, promo code, brand, product, or feed pages. Examples: https://sa.dealseek.com/collections/top_50, https://dealseek.com/promo-codes, https://dealseek.com/brand/apple, https://dealseek.com/dp/B07T5BN3P2. A bare ASIN or collection slug also works. Leave empty to use the query or category fields.",
+            "editor": "stringList",
+            "items": {
+                "type": "string"
+            },
+            "prefill": ["https://sa.dealseek.com/collections/top_50"],
+            "default": ["https://sa.dealseek.com/collections/top_50"]
+        },
+        "query": {
+            "title": "Search query",
+            "type": "string",
+            "description": "Keyword search across live deals, for example airpods, air fryer, or a product ASIN. When set, the URL list is ignored. Clear the URL list in the Console form so the submitted input is unambiguous.",
+            "editor": "textfield"
+        },
+        "category": {
+            "title": "Category",
+            "type": "string",
+            "description": "Amazon category name, for example Beauty, Electronics, or Home & Kitchen. Applied to feed, brand, and search runs.",
+            "editor": "textfield"
+        },
+        "market": {
+            "title": "Market",
+            "type": "string",
+            "description": "Amazon marketplace for deals and currency. When a start URL contains a market subdomain such as sa.dealseek.com, that market wins.",
+            "editor": "select",
+            "default": "SA",
+            "enum": ["SA", "US", "UK", "DE", "FR", "IT", "ES", "CA", "AU", "SG"],
+            "enumTitles": [
+                "Saudi Arabia (SAR)",
+                "United States (USD)",
+                "United Kingdom (GBP)",
+                "Germany (EUR)",
+                "France (EUR)",
+                "Italy (EUR)",
+                "Spain (EUR)",
+                "Canada (CAD)",
+                "Australia (AUD)",
+                "Singapore (SGD)"
+            ]
+        },
+        "sortBy": {
+            "title": "Sort by",
+            "type": "string",
+            "description": "Order of each returned page. DealSeek sorts the page it returns and later pages can restart the ranking, so keep maxItems within one page per source (100 or less) for a fully sorted set.",
+            "editor": "select",
+            "default": "recommended",
+            "enum": ["recommended", "discount", "price_low_to_high", "price_high_to_low", "rating", "newest"],
+            "enumTitles": [
+                "Recommended",
+                "Biggest discount",
+                "Price low to high",
+                "Price high to low",
+                "Highest rated",
+                "Newest"
+            ]
+        },
+        "onlyPromoCodes": {
+            "title": "Only deals with a promo code",
+            "type": "boolean",
+            "description": "Keep deals that carry a typed promo code you can paste at checkout.",
+            "editor": "checkbox",
+            "default": false
+        },
+        "onlyCoupons": {
+            "title": "Only deals with a coupon",
+            "type": "boolean",
+            "description": "Keep deals that carry a coupon you clip on the product page.",
+            "editor": "checkbox",
+            "default": false
+        },
+        "minDiscountPercent": {
+            "title": "Minimum discount (%)",
+            "type": "integer",
+            "description": "Drop deals below this discount. Leave at 0 to keep every deal.",
+            "editor": "number",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 100
+        },
+        "maxItems": {
+            "title": "Maximum deals",
+            "type": "integer",
+            "description": "Stop after this many deals are saved.",
+            "editor": "number",
+            "default": 20,
+            "minimum": 1
+        },
+        "maxPages": {
+            "title": "Maximum pages per source",
+            "type": "integer",
+            "description": "Safety cap on pagination depth for each URL or search.",
+            "editor": "number",
+            "default": 5,
+            "minimum": 1
+        },
+        "proxyConfiguration": {
+            "title": "Proxy configuration",
+            "type": "object",
+            "description": "Off by default. The DealSeek data API answers direct requests, so a proxy is only needed if your network blocks it.",
+            "editor": "proxy",
+            "default": {
+                "useApifyProxy": false
+            }
+        }
+    },
+    "required": []
+}

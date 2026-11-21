@@ -1,0 +1,78 @@
+{
+    "actorSpecification": 1,
+    "fields": {},
+    "views": {
+        "overview": {
+            "title": "Deals",
+            "transformation": {
+                "fields": [
+                    "title",
+                    "brandName",
+                    "discountedPrice",
+                    "listPrice",
+                    "discountPercentage",
+                    "currency",
+                    "promoCode",
+                    "couponValue",
+                    "avgRating",
+                    "category",
+                    "market",
+                    "dealUrl"
+                ]
+            },
+            "display": {
+                "component": "table",
+                "properties": {
+                    "title": {
+                        "label": "Title",
+                        "format": "text"
+                    },
+                    "brandName": {
+                        "label": "Brand",
+                        "format": "text"
+                    },
+                    "discountedPrice": {
+                        "label": "Deal price",
+                        "format": "number"
+                    },
+                    "listPrice": {
+                        "label": "List price",
+                        "format": "number"
+                    },
+                    "discountPercentage": {
+                        "label": "Discount %",
+                        "format": "number"
+                    },
+                    "currency": {
+                        "label": "Currency",
+                        "format": "text"
+                    },
+                    "promoCode": {
+                        "label": "Promo code",
+                        "format": "text"
+                    },
+                    "couponValue": {
+                        "label": "Coupon",
+                        "format": "text"
+                    },
+                    "avgRating": {
+                        "label": "Rating",
+                        "format": "number"
+                    },
+                    "category": {
+                        "label": "Category",
+                        "format": "text"
+                    },
+                    "market": {
+                        "label": "Market",
+                        "format": "text"
+                    },
+                    "dealUrl": {
+                        "label": "DealSeek page",
+                        "format": "link"
+                    }
+                }
+            }
+        }
+    }
+}
