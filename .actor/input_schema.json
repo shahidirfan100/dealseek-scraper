@@ -1,5 +1,6 @@
 {
     "title": "DealSeek Scraper Input",
+    "description": "Collect DealSeek deals from collection, promo code, brand, product, and search pages across 10 Amazon marketplaces.",
     "type": "object",
     "schemaVersion": 1,
     "properties": {
@@ -111,5 +112,6 @@
             }
         }
     },
-    "required": []
+    "required": [],
+    "additionalProperties": false
 }

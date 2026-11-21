@@ -45,19 +45,19 @@ Accepted URL forms: a collection page, a promo codes page, a brand page, a produ
 
 ### Input parameters
 
-| Field                | Type    | What it does                                                                                                           |
-| -------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `startUrls`          | Array   | DealSeek collection, promo codes, brand, or product URLs. Defaults to the Top 50 collection in Saudi Arabia.           |
-| `query`              | String  | Keyword or ASIN search across live deals. When set, it replaces `startUrls` for that run.                              |
-| `category`           | String  | Amazon category name, for example `Beauty` or `Electronics`. Applies to feed, brand, and search runs.                  |
-| `market`             | String  | One of `SA`, `US`, `UK`, `DE`, `FR`, `IT`, `ES`, `CA`, `AU`, `SG`. A market subdomain in the URL wins over this field. |
-| `sortBy`             | String  | `recommended`, `discount`, `price_low_to_high`, `price_high_to_low`, `rating`, or `newest`. Sorts each returned page.  |
-| `onlyPromoCodes`     | Boolean | Keep deals that carry a typed promo code.                                                                              |
-| `onlyCoupons`        | Boolean | Keep deals that carry a clip-at-checkout coupon.                                                                       |
-| `minDiscountPercent` | Integer | Drop deals below this discount. `0` keeps everything.                                                                  |
-| `maxItems`           | Integer | Stop after this many deals. Default `20`.                                                                              |
-| `maxPages`           | Integer | Safety cap on pagination depth per source. Default `5`.                                                                |
-| `proxyConfiguration` | Object  | Off by default. Only needed if your network blocks the site.                                                           |
+| Field                | Type    | Required | Default                                          | Description                                                                                                            |
+| -------------------- | ------- | -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `startUrls`          | Array   | No       | `["https://sa.dealseek.com/collections/top_50"]` | DealSeek collection, promo codes, brand, or product URLs. Defaults to the Top 50 collection in Saudi Arabia.           |
+| `query`              | String  | No       | -                                                | Keyword or ASIN search across live deals. When set, it replaces `startUrls` for that run.                              |
+| `category`           | String  | No       | -                                                | Amazon category name, for example `Beauty` or `Electronics`. Applies to feed, brand, and search runs.                  |
+| `market`             | String  | No       | `SA`                                             | One of `SA`, `US`, `UK`, `DE`, `FR`, `IT`, `ES`, `CA`, `AU`, `SG`. A market subdomain in the URL wins over this field. |
+| `sortBy`             | String  | No       | `recommended`                                    | `recommended`, `discount`, `price_low_to_high`, `price_high_to_low`, `rating`, or `newest`. Sorts each returned page.  |
+| `onlyPromoCodes`     | Boolean | No       | `false`                                          | Keep deals that carry a typed promo code.                                                                              |
+| `onlyCoupons`        | Boolean | No       | `false`                                          | Keep deals that carry a clip-at-checkout coupon.                                                                       |
+| `minDiscountPercent` | Integer | No       | `0`                                              | Drop deals below this discount. `0` keeps everything.                                                                  |
+| `maxItems`           | Integer | No       | `20`                                             | Stop after this many deals.                                                                                            |
+| `maxPages`           | Integer | No       | `5`                                              | Safety cap on pagination depth per source.                                                                             |
+| `proxyConfiguration` | Object  | No       | proxy off                                        | Only needed if your network blocks the site.                                                                           |
 
 `query` takes precedence over `startUrls`, because the input schema also ships a default URL. Leave `query` empty to scrape the URLs, and clear the URL list when you switch to keyword search so the submitted form shows one mode.
 
