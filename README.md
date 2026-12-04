@@ -1,6 +1,4 @@
-## What does DealSeek Scraper do?
-
-DealSeek Scraper turns DealSeek deal pages into a structured dataset of products, prices, promo codes, and coupons. Paste a collection URL such as `https://sa.dealseek.com/collections/top_50` and get every deal on that page with the discounted price, the list price, the discount percentage, the Amazon link, ratings, and deal flags.
+DealSeek Scraper collects product deals and promo codes from a DealSeek collection URL. Results include list prices, discounted prices, coupon details, and source links when available.
 
 It reads the same live feed the DealSeek website shows, across ten Amazon marketplaces, so you can collect the Top 50 collection in Saudi Arabia, a beauty collection in Germany, a brand page in the United States, or keyword results for any product. You do not need a login, and the proxy setting is off by default.
 
@@ -233,6 +231,10 @@ No. The actor collects deal and product fields, and it copies ratings and rating
 - Webhooks to push new deals into Slack, Discord, or a newsletter tool.
 - Make, Zapier, or n8n for no-code automations.
 - The Apify API to read the dataset from your own application.
+
+## Related Actors
+
+- [Woot by Amazon Scraper](https://apify.com/shahidirfan/Woot-By-Amazon-Scraper) - Collect deals listed on Woot
 
 ## Support
 
