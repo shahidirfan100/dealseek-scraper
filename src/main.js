@@ -70,7 +70,9 @@ async function main() {
         );
     }
 
-    const defaultMarket = String(input.market ?? DEFAULTS.market).toUpperCase();
+    const defaultMarket = String(input.market ?? DEFAULTS.market)
+        .trim()
+        .toUpperCase();
     if (!MARKETS[defaultMarket]) {
         throw new InputError(
             `Market "${defaultMarket}" is not supported. Use one of: ${Object.keys(MARKETS).join(', ')}.`,

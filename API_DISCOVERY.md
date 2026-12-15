@@ -35,7 +35,7 @@ Accepted codes and currencies, verified by response:
 | AU   | AUD      | A39IBJ37TRP1C6 |
 | SG   | SGD      | A19VAU5U5O7RUS |
 
-No cookies, tokens, or signature are needed. HTTP/2 is on by default and was not disabled. No proxy or session bootstrap was required, and a plain request from a cold session returned the same payload as the browser.
+No cookies, tokens, or signature are needed. HTTP/2 is on by default and was not disabled. No session bootstrap is required. A direct cold request from a local network returned HTTP 200 with the same payload as the browser on 2026-12-15. Cloud runs need the Apify Residential proxy because DealSeek may reject datacenter and cloud IPs, so `proxyConfiguration` defaults to `useApifyProxy: true` with `apifyProxyGroups: ["RESIDENTIAL"]`. The request client is `impit` with browser profile `chrome` and the `x-marketplace` header.
 
 ## Request contract (method, URL, params, headers, auth)
 
@@ -112,3 +112,5 @@ Probed and rejected market codes: `AE`, `GB`, `MX`, `BR`, `IN`, `JP`, `TR`, `EG`
 | 2026-11-21 | `asin=`, `brand=`, `brand_name=` returned the generic feed                | Wrong parameter names              | Switched to `asins=` and `brandName=`                                                           |
 | 2026-11-21 | Search for `airpods` on SA returned 4 rows over two pages                 | Real pool size, not an error       | Pagination stops on a short page instead of erroring                                            |
 | 2026-11-21 | Page 2 of a discount-sorted feed started at 74% after page 1 ended at 60% | Server re-ranks per page           | Actor sorts each pushed page and the README tells users to keep one page for a fully sorted set |
+| 2026-12-15 | Cloud runs are reliable only through a residential proxy                | Datacenter and cloud IPs can be rejected by DealSeek | Set the `proxyConfiguration` default to Apify Residential proxy, documented the default in README, kept the direct local run as a fallback |
+| 2026-12-15 | 429 retries ignored `Retry-After` and malformed JSON could look like an empty result | Retry and parse paths were too loose | Added capped `Retry-After` backoff with jitter and made malformed payloads fail cleanly; covered by unit tests |

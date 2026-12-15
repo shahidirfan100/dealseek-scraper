@@ -148,9 +148,10 @@ describe('normalizeDeal', () => {
 });
 
 describe('fetchJson', () => {
-    const response = (status, body) => ({
+    const response = (status, body, headers = {}) => ({
         status,
         ok: status >= 200 && status < 300,
+        headers: { get: (name) => headers[name] },
         json: async () => body,
         text: async () => JSON.stringify(body),
     });
@@ -169,6 +170,55 @@ describe('fetchJson', () => {
         const result = await fetchJson(client, 'https://example.test', { market: 'SA' });
         expect(calls).toBe(2);
         expect(result.deals[0].asin).toBe('B000000001');
+    });
+
+    it('honors Retry-After on 429 and recovers', async () => {
+        let calls = 0;
+        const client = {
+            fetch: async () => {
+                calls++;
+                return calls === 1
+                    ? response(429, {}, { 'retry-after': '0' })
+                    : response(200, { data: [{ asin: 'B000000002' }], currency: 'SAR' });
+            },
+        };
+
+        const result = await fetchJson(client, 'https://example.test', { market: 'SA' });
+        expect(calls).toBe(2);
+        expect(result.deals[0].asin).toBe('B000000002');
+    });
+
+    it('does not retry permanent 4xx responses', async () => {
+        let calls = 0;
+        const client = {
+            fetch: async () => {
+                calls++;
+                return response(403, { error: 'blocked' }, {});
+            },
+        };
+
+        await expect(fetchJson(client, 'https://example.test', { market: 'SA' })).rejects.toThrow(/HTTP 403/);
+        expect(calls).toBe(1);
+    });
+
+    it('fails cleanly on invalid JSON or a missing deal list', async () => {
+        const invalid = {
+            fetch: async () => ({
+                status: 200,
+                ok: true,
+                json: async () => {
+                    throw new SyntaxError('Unexpected token');
+                },
+            }),
+        };
+        const unexpected = {
+            fetch: async () => response(200, { status: 'ok' }),
+        };
+
+        await expect(fetchJson(invalid, 'https://example.test', { market: 'SA' })).rejects.toThrow(/invalid JSON/);
+        await expect(fetchJson(unexpected, 'https://example.test', { market: 'SA' })).rejects.toThrow(
+            /Unexpected response shape/,
+        );
     });
 
     it('stops on an unsupported market with the list of valid ones', async () => {

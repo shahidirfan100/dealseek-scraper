@@ -132,47 +132,75 @@ const sleep = (ms) =>
         setTimeout(resolve, ms);
     });
 
+const MAX_RETRY_DELAY_MS = 10000;
+
+function retryDelay(response, attempt) {
+    const header = response.headers?.get?.('retry-after');
+    let ms = header ? Number(header) : NaN;
+    if (Number.isFinite(ms)) ms *= 1000;
+    else if (header) {
+        const at = Date.parse(header);
+        ms = Number.isFinite(at) ? at - Date.now() : NaN;
+    }
+    if (!Number.isFinite(ms) || ms < 0) ms = 1000 * 2 ** (attempt - 1);
+    return Math.min(ms, MAX_RETRY_DELAY_MS) + Math.floor(Math.random() * 250);
+}
+
 export async function fetchJson(client, url, { market, attempts = 3 } = {}) {
     let lastError;
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
+        let response;
         try {
-            const response = await client.fetch(url, { headers: { 'x-marketplace': market } });
-            if (response.status === 400) {
-                const body = await response.text();
-                if (/must name a supported marketplace/i.test(body)) {
-                    throw new InputError(
-                        `Market "${market}" is not supported. Use one of: ${Object.keys(MARKETS).join(', ')}.`,
-                    );
-                }
-                throw new Error(`HTTP 400: ${body.slice(0, 200)}`);
-            }
-            if (response.status === 404) return { notFound: true, status: 404 };
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-            const payload = await response.json();
-            const listed = Array.isArray(payload) ? payload : (payload.deals ?? payload.data);
-            if (!Array.isArray(listed)) {
-                const keys = payload && typeof payload === 'object' ? Object.keys(payload).join(', ') : typeof payload;
-                log.warning(`Unexpected response shape (${keys}); no deal list found in ${url}`);
-            }
-            const deals = Array.isArray(listed) ? listed : [];
-            return {
-                deals,
-                hasNext: payload?.has_next,
-                currency: payload?.currency,
-                marketplaceId: payload?.marketplace_id,
-            };
+            response = await client.fetch(url, { headers: { 'x-marketplace': market } });
         } catch (error) {
-            if (error instanceof InputError) throw error;
             lastError = error;
-            if (attempt < attempts && /HTTP 5\d\d|HTTP 429|fetch failed|timeout|ECONN|socket/i.test(error.message)) {
+            if (attempt < attempts) {
                 log.warning(`Request failed (${error.message}), retrying ${attempt}/${attempts - 1}`);
-                await sleep(1000 * attempt);
+                await sleep(retryDelay({}, attempt));
                 continue;
             }
             throw new Error(`DealSeek request failed: ${error.message}`);
         }
+
+        if (response.status === 400) {
+            const body = await response.text();
+            if (/must name a supported marketplace/i.test(body)) {
+                throw new InputError(
+                    `Market "${market}" is not supported. Use one of: ${Object.keys(MARKETS).join(', ')}.`,
+                );
+            }
+            throw new Error(`DealSeek request failed: HTTP 400: ${body.slice(0, 200)}`);
+        }
+        if (response.status === 404) return { notFound: true, status: 404 };
+        if (response.status === 429 || response.status >= 500) {
+            lastError = new Error(`HTTP ${response.status}`);
+            if (attempt < attempts) {
+                log.warning(`Request failed (${lastError.message}), retrying ${attempt}/${attempts - 1}`);
+                await sleep(retryDelay(response, attempt));
+                continue;
+            }
+            throw new Error(`DealSeek request failed: ${lastError.message}`);
+        }
+        if (!response.ok) throw new Error(`DealSeek request failed: HTTP ${response.status}`);
+
+        let payload;
+        try {
+            payload = await response.json();
+        } catch {
+            throw new Error(`DealSeek returned invalid JSON (HTTP ${response.status})`);
+        }
+        const listed = Array.isArray(payload) ? payload : (payload?.deals ?? payload?.data);
+        if (!Array.isArray(listed)) {
+            const keys = payload && typeof payload === 'object' ? Object.keys(payload).join(', ') : typeof payload;
+            throw new Error(`Unexpected response shape from DealSeek (${keys}); no deal list found`);
+        }
+        return {
+            deals: listed,
+            hasNext: payload?.has_next,
+            currency: payload?.currency,
+            marketplaceId: payload?.marketplace_id,
+        };
     }
 
     throw lastError;

@@ -105,10 +105,11 @@
         "proxyConfiguration": {
             "title": "Proxy configuration",
             "type": "object",
-            "description": "Off by default. DealSeek answers direct requests, so you only need a proxy if your network blocks it.",
+            "description": "Apify Residential proxy is enabled by default because DealSeek may reject datacenter and cloud IPs. Disable it or change the group if your network can reach the site directly.",
             "editor": "proxy",
             "default": {
-                "useApifyProxy": false
+                "useApifyProxy": true,
+                "apifyProxyGroups": ["RESIDENTIAL"]
             }
         }
     },

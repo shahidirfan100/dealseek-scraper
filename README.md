@@ -1,6 +1,6 @@
 DealSeek Scraper collects product deals and promo codes from a DealSeek collection URL. Results include list prices, discounted prices, coupon details, and source links when available.
 
-It reads the same live feed the DealSeek website shows, across ten Amazon marketplaces, so you can collect the Top 50 collection in Saudi Arabia, a beauty collection in Germany, a brand page in the United States, or keyword results for any product. You do not need a login, and the proxy setting is off by default.
+It reads the same live feed the DealSeek website shows, across ten Amazon marketplaces, so you can collect the Top 50 collection in Saudi Arabia, a beauty collection in Germany, a brand page in the United States, or keyword results for any product. You do not need a login. Apify Residential proxy is enabled by default because DealSeek may reject datacenter and cloud IPs.
 
 Typical uses: price monitoring feeds, deal newsletters, affiliate catalogs, and market research on discount depth by category.
 
@@ -55,7 +55,7 @@ Accepted URL forms: a collection page, a promo codes page, a brand page, a produ
 | `minDiscountPercent` | Integer | No       | `0`                                              | Drop deals below this discount. `0` keeps everything.                                                                  |
 | `maxItems`           | Integer | No       | `20`                                             | Stop after this many deals.                                                                                            |
 | `maxPages`           | Integer | No       | `5`                                              | Safety cap on pagination depth per source.                                                                             |
-| `proxyConfiguration` | Object  | No       | proxy off                                        | Only needed if your network blocks the site.                                                                           |
+| `proxyConfiguration` | Object  | No       | Apify Residential proxy                          | Enabled by default. Disable it or change the group if your network reaches the site directly.                          |
 
 `query` takes precedence over `startUrls`, because the input schema also ships a default URL. Leave `query` empty to scrape the URLs, and clear the URL list when you switch to keyword search so the submitted form shows one mode.
 
@@ -203,7 +203,7 @@ One row from a real run on the Top 50 collection in Saudi Arabia:
 
 ### Do I need an Apify Proxy?
 
-No. The site answers direct requests. Use a proxy only if your own network blocks it.
+Apify Residential proxy is on by default because DealSeek may reject datacenter and cloud IPs. If your own network reaches the site directly, set `proxyConfiguration.useApifyProxy` to `false`.
 
 ### Why did a keyword return only a few deals?
 
