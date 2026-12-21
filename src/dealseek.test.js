@@ -188,6 +188,23 @@ describe('fetchJson', () => {
         expect(result.deals[0].asin).toBe('B000000002');
     });
 
+    it('sends marketplace plus matching site referer and origin', async () => {
+        let seen;
+        const client = {
+            fetch: async (_url, options) => {
+                seen = options;
+                return response(200, { deals: [{ asin: 'B000000003' }], currency: 'SAR' });
+            },
+        };
+
+        await fetchJson(client, 'https://example.test', { market: 'SA', siteHost: 'sa.dealseek.com' });
+        expect(seen.headers).toEqual({
+            'x-marketplace': 'SA',
+            referer: 'https://sa.dealseek.com/',
+            origin: 'https://sa.dealseek.com',
+        });
+    });
+
     it('does not retry permanent 4xx responses', async () => {
         let calls = 0;
         const client = {
@@ -199,6 +216,16 @@ describe('fetchJson', () => {
 
         await expect(fetchJson(client, 'https://example.test', { market: 'SA' })).rejects.toThrow(/HTTP 403/);
         expect(calls).toBe(1);
+    });
+
+    it('reports a Cloudflare 403 challenge clearly', async () => {
+        const client = {
+            fetch: async () => ({ status: 403, ok: false, text: async () => '<title>Just a moment...</title>' }),
+        };
+
+        await expect(fetchJson(client, 'https://example.test', { market: 'SA' })).rejects.toThrow(
+            /HTTP 403 \(Cloudflare challenge\)/,
+        );
     });
 
     it('fails cleanly on invalid JSON or a missing deal list', async () => {

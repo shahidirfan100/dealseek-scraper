@@ -112,6 +112,7 @@ async function main() {
     for (const target of targets) {
         if (totalSaved >= maxItems) break;
         const label = describeTarget(target);
+        const siteHost = target.host || MARKETS[target.market].site;
 
         for (let page = 1; page <= maxPages; page++) {
             let request =
@@ -125,7 +126,7 @@ async function main() {
                 request = withCategory.toString();
             }
 
-            const response = await fetchJson(client, request, { market: target.market });
+            const response = await fetchJson(client, request, { market: target.market, siteHost });
             if (response.notFound) {
                 throw new InputError(`DealSeek has no ${label}. Check the URL or collection slug and try again.`);
             }
@@ -138,7 +139,7 @@ async function main() {
                     market: target.market,
                     currency: response.currency,
                     marketplaceId: response.marketplaceId,
-                    siteHost: target.host || MARKETS[target.market].site,
+                    siteHost,
                 });
                 if (!row) continue;
 

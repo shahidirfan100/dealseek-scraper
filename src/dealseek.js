@@ -123,7 +123,6 @@ export function createClient({ proxyUrl } = {}) {
         browser: 'chrome',
         proxyUrl,
         timeout: 30000,
-        headers: { accept: 'application/json' },
     });
 }
 
@@ -146,13 +145,19 @@ function retryDelay(response, attempt) {
     return Math.min(ms, MAX_RETRY_DELAY_MS) + Math.floor(Math.random() * 250);
 }
 
-export async function fetchJson(client, url, { market, attempts = 3 } = {}) {
+export async function fetchJson(client, url, { market, siteHost, attempts = 3 } = {}) {
+    const site = siteHost || MARKETS[market]?.site || 'dealseek.com';
+    const headers = {
+        'x-marketplace': market,
+        referer: `https://${site}/`,
+        origin: `https://${site}`,
+    };
     let lastError;
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
         let response;
         try {
-            response = await client.fetch(url, { headers: { 'x-marketplace': market } });
+            response = await client.fetch(url, { headers });
         } catch (error) {
             lastError = error;
             if (attempt < attempts) {
@@ -181,6 +186,15 @@ export async function fetchJson(client, url, { market, attempts = 3 } = {}) {
                 continue;
             }
             throw new Error(`DealSeek request failed: ${lastError.message}`);
+        }
+        if (response.status === 403) {
+            const body = await response.text().catch(() => '');
+            if (/just a moment|cloudflare|challenge/i.test(body)) {
+                throw new Error(
+                    'DealSeek request failed: HTTP 403 (Cloudflare challenge). Request headers or browser profile were rejected.',
+                );
+            }
+            throw new Error('DealSeek request failed: HTTP 403');
         }
         if (!response.ok) throw new Error(`DealSeek request failed: HTTP ${response.status}`);
 

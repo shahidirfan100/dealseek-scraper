@@ -4,15 +4,15 @@
     "description": "DealSeek deals scraper",
     "type": "module",
     "dependencies": {
-        "apify": "^3.8.0",
-        "impit": "^0.14.9"
+        "apify": "^4.0.0",
+        "impit": "^0.14.10"
     },
     "devDependencies": {
-        "@apify/eslint-config": "^2.0.0",
-        "eslint": "^9.29.0",
-        "eslint-config-prettier": "^10.1.5",
-        "prettier": "^3.6.2",
-        "vitest": "^5.1.1"
+        "@apify/eslint-config": "^2.0.6",
+        "eslint": "^9.39.5",
+        "eslint-config-prettier": "^10.2.0",
+        "prettier": "^3.10.3",
+        "vitest": "^5.1.2"
     },
     "scripts": {
         "start": "node src/main.js",
