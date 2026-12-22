@@ -188,7 +188,7 @@ describe('fetchJson', () => {
         expect(result.deals[0].asin).toBe('B000000002');
     });
 
-    it('sends marketplace plus matching site referer and origin', async () => {
+    it('sends marketplace plus matching site origin', async () => {
         let seen;
         const client = {
             fetch: async (_url, options) => {
@@ -200,7 +200,6 @@ describe('fetchJson', () => {
         await fetchJson(client, 'https://example.test', { market: 'SA', siteHost: 'sa.dealseek.com' });
         expect(seen.headers).toEqual({
             'x-marketplace': 'SA',
-            referer: 'https://sa.dealseek.com/',
             origin: 'https://sa.dealseek.com',
         });
     });
@@ -223,9 +222,35 @@ describe('fetchJson', () => {
             fetch: async () => ({ status: 403, ok: false, text: async () => '<title>Just a moment...</title>' }),
         };
 
-        await expect(fetchJson(client, 'https://example.test', { market: 'SA' })).rejects.toThrow(
+        await expect(fetchJson(client, 'https://example.test', { market: 'SA', attempts: 1 })).rejects.toThrow(
             /HTTP 403 \(Cloudflare challenge\)/,
         );
+    });
+
+    it('retries a 200 HTML challenge with a fresh client and recovers', async () => {
+        let calls = 0;
+        let rotations = 0;
+        const client = {
+            fetch: async () => {
+                calls++;
+                return calls === 1
+                    ? {
+                          status: 200,
+                          ok: true,
+                          headers: { get: (name) => (name === 'retry-after' ? '0' : 'text/html') },
+                          text: async () => '<title>Just a moment...</title>',
+                      }
+                    : response(200, { deals: [{ asin: 'B000000004' }], currency: 'SAR' });
+            },
+            rotate: async () => {
+                rotations++;
+            },
+        };
+
+        const result = await fetchJson(client, 'https://example.test', { market: 'SA' });
+        expect(calls).toBe(2);
+        expect(rotations).toBe(1);
+        expect(result.deals[0].asin).toBe('B000000004');
     });
 
     it('fails cleanly on invalid JSON or a missing deal list', async () => {
@@ -233,9 +258,8 @@ describe('fetchJson', () => {
             fetch: async () => ({
                 status: 200,
                 ok: true,
-                json: async () => {
-                    throw new SyntaxError('Unexpected token');
-                },
+                headers: { get: () => 'application/json' },
+                text: async () => 'not json',
             }),
         };
         const unexpected = {

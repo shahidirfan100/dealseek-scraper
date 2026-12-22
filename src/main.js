@@ -96,13 +96,18 @@ async function main() {
         minDiscountPercent: Number(input.minDiscountPercent) > 0 ? Number(input.minDiscountPercent) : 0,
     };
 
-    let proxyUrl;
-    if (input.proxyConfiguration) {
-        const proxyConfiguration = await Actor.createProxyConfiguration(input.proxyConfiguration);
-        proxyUrl = await proxyConfiguration?.newUrl();
-    }
-
-    const client = createClient({ proxyUrl });
+    const proxyConfiguration = input.proxyConfiguration
+        ? await Actor.createProxyConfiguration(input.proxyConfiguration)
+        : undefined;
+    const client = {
+        current: createClient({ proxyUrl: await proxyConfiguration?.newUrl() }),
+        async rotate() {
+            if (proxyConfiguration) this.current = createClient({ proxyUrl: await proxyConfiguration.newUrl() });
+        },
+        fetch(...args) {
+            return this.current.fetch(...args);
+        },
+    };
     const seenDeals = new Set();
     let totalSaved = 0;
 

@@ -120,7 +120,8 @@ export function buildSearchRequest(query, { sortBy, page = 1 }) {
 
 export function createClient({ proxyUrl } = {}) {
     return new Impit({
-        browser: 'chrome',
+        // The plain `chrome` alias in impit 0.14 maps to an old Chrome 124 profile.
+        browser: 'chrome157',
         proxyUrl,
         timeout: 30000,
     });
@@ -145,11 +146,14 @@ function retryDelay(response, attempt) {
     return Math.min(ms, MAX_RETRY_DELAY_MS) + Math.floor(Math.random() * 250);
 }
 
+const CHALLENGE_RE = /just a moment|enable javascript and cookies|cf-chl|challenge-platform/i;
+const isChallenge = (response, body) =>
+    response.headers?.get?.('cf-mitigated') === 'challenge' || CHALLENGE_RE.test(body);
+
 export async function fetchJson(client, url, { market, siteHost, attempts = 3 } = {}) {
     const site = siteHost || MARKETS[market]?.site || 'dealseek.com';
     const headers = {
         'x-marketplace': market,
-        referer: `https://${site}/`,
         origin: `https://${site}`,
     };
     let lastError;
@@ -187,23 +191,37 @@ export async function fetchJson(client, url, { market, siteHost, attempts = 3 } 
             }
             throw new Error(`DealSeek request failed: ${lastError.message}`);
         }
-        if (response.status === 403) {
-            const body = await response.text().catch(() => '');
-            if (/just a moment|cloudflare|challenge/i.test(body)) {
-                throw new Error(
-                    'DealSeek request failed: HTTP 403 (Cloudflare challenge). Request headers or browser profile were rejected.',
-                );
-            }
-            throw new Error('DealSeek request failed: HTTP 403');
-        }
-        if (!response.ok) throw new Error(`DealSeek request failed: HTTP ${response.status}`);
 
         let payload;
-        try {
-            payload = await response.json();
-        } catch {
-            throw new Error(`DealSeek returned invalid JSON (HTTP ${response.status})`);
+        if (response.status === 403 || response.ok) {
+            const body = await response.text();
+            const contentType = response.headers?.get?.('content-type') ?? '';
+            const challenge = isChallenge(response, body);
+            if (challenge || (response.ok && /text\/html/i.test(contentType))) {
+                lastError = new Error(
+                    `DealSeek request failed: HTTP ${response.status} (${
+                        challenge ? 'Cloudflare challenge' : 'HTML response'
+                    }). Request headers or browser profile were rejected.`,
+                );
+                if (attempt < attempts) {
+                    log.warning(`DealSeek challenge (HTTP ${response.status}), retrying ${attempt}/${attempts - 1}`);
+                    await sleep(retryDelay(response, attempt));
+                    await client.rotate?.();
+                    continue;
+                }
+                throw lastError;
+            }
+            if (response.status === 403) throw new Error('DealSeek request failed: HTTP 403');
+            try {
+                payload = JSON.parse(body);
+            } catch {
+                const type = contentType ? `, ${contentType.split(';')[0]}` : '';
+                throw new Error(`DealSeek returned invalid JSON (HTTP ${response.status}${type})`);
+            }
+        } else {
+            throw new Error(`DealSeek request failed: HTTP ${response.status}`);
         }
+
         const listed = Array.isArray(payload) ? payload : (payload?.deals ?? payload?.data);
         if (!Array.isArray(listed)) {
             const keys = payload && typeof payload === 'object' ? Object.keys(payload).join(', ') : typeof payload;
