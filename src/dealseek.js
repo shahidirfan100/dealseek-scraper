@@ -1,11 +1,23 @@
+import { randomUUID } from 'node:crypto';
+
 import { log } from 'apify';
 import { request } from 'patchright';
 
-const API = 'https://blue.dealseek.com';
+const API = 'https://api.dealseek.com';
 export const PAGE_LIMIT = 100;
 export const COLLECTION_LIMIT = 50;
 const BROWSER_UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
+const DEAL_FILTERS = {
+    percentOff: '0',
+    isAmazonChoice: 'false',
+    showCommissionAndCC: 'true',
+    isBestseller: 'false',
+    minRating: '0',
+    minRatingsCount: '0',
+    semantic_search: 'true',
+    useStackingDiscount: 'true',
+};
 
 // Market codes accepted by the data API, with the Amazon storefront each one maps to.
 export const MARKETS = {
@@ -90,18 +102,10 @@ export function buildRequest(target, { sortBy, page = 1 }) {
         path = '/deals';
         params.set('page', String(page));
         params.set('limit', String(PAGE_LIMIT));
+        for (const [key, value] of Object.entries(DEAL_FILTERS)) params.set(key, value);
 
-        if (target.kind === 'asin') {
-            params.set('asins', target.asin);
-            params.set('feedSource', 'explore');
-        } else if (target.kind === 'brand') {
-            params.set('brandName', target.name);
-            params.set('feedSource', 'explore');
-        } else if (target.kind === 'feed' && target.feed === 'promo') {
-            params.set('feedSource', 'explore');
-        } else {
-            params.set('feedSource', 'explore');
-        }
+        if (target.kind === 'asin') params.set('asins', target.asin);
+        else if (target.kind === 'brand') params.set('brandName', target.name);
         if (sortBy) params.set('sortBy', sortBy);
     }
 
@@ -109,13 +113,11 @@ export function buildRequest(target, { sortBy, page = 1 }) {
 }
 
 export function buildSearchRequest(query, { sortBy, page = 1 }) {
-    const params = new URLSearchParams({
-        page: String(page),
-        limit: String(PAGE_LIMIT),
-        feedSource: 'search',
-        semantic_search: 'true',
-        query,
-    });
+    const params = new URLSearchParams();
+    params.set('page', String(page));
+    params.set('limit', String(PAGE_LIMIT));
+    params.set('query', query);
+    for (const [key, value] of Object.entries(DEAL_FILTERS)) params.set(key, value);
     if (sortBy) params.set('sortBy', sortBy);
     return `${API}/deals?${params}`;
 }
@@ -136,13 +138,14 @@ export function toProxyOptions(proxyUrl) {
 }
 
 export async function createClient({ getProxyUrl } = {}) {
+    const anonymousId = `anon_${randomUUID()}`;
     let context;
     const open = async () => {
         if (context) await context.dispose().catch(() => {});
         const proxy = toProxyOptions(await getProxyUrl?.());
         context = await request.newContext({
             ...(proxy ? { proxy } : {}),
-            extraHTTPHeaders: { 'user-agent': BROWSER_UA },
+            extraHTTPHeaders: { 'user-agent': BROWSER_UA, 'x-anonymous-id': anonymousId },
         });
     };
     await open();

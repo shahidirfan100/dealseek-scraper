@@ -130,7 +130,7 @@ async function main() {
 
                 if (target.kind !== 'collection' && category) {
                     const withCategory = new URL(request);
-                    withCategory.searchParams.set('category', category);
+                    withCategory.searchParams.set('categories', category);
                     request = withCategory.toString();
                 }
 

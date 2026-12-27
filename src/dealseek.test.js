@@ -92,15 +92,17 @@ describe('parseTarget', () => {
 describe('requests', () => {
     it('uses the collection endpoint for collection slugs', () => {
         const url = buildRequest({ kind: 'collection', slug: 'top_50' }, { market: 'SA', sortBy: 'discount' });
-        expect(url).toBe('https://blue.dealseek.com/collections/carousel/top_50?page=1&limit=50');
+        expect(url).toBe('https://api.dealseek.com/collections/carousel/top_50?page=1&limit=50');
     });
 
-    it('passes filters the API understands', () => {
+    it('passes filters the API understands without feedSource', () => {
         const brand = buildRequest({ kind: 'brand', name: 'apple' }, { market: 'US', sortBy: 'discount' });
-        expect(brand).toContain('https://blue.dealseek.com/deals');
+        expect(brand).toContain('https://api.dealseek.com/deals');
         expect(brand).toContain('brandName=apple');
         expect(brand).toContain('sortBy=discount');
         expect(brand).toContain('limit=100');
+        expect(brand).toContain('showCommissionAndCC=true');
+        expect(brand).not.toContain('feedSource');
 
         const asin = buildRequest({ kind: 'asin', asin: 'B07T5BN3P2' }, { market: 'SA' });
         expect(asin).toContain('asins=B07T5BN3P2');
@@ -110,6 +112,7 @@ describe('requests', () => {
         expect(search).toContain('semantic_search=true');
         expect(search).toContain('page=2');
         expect(search).toContain('limit=100');
+        expect(search).not.toContain('feedSource');
     });
 
     it('maps market subdomains', () => {
