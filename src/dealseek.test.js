@@ -97,9 +97,11 @@ describe('requests', () => {
 
     it('passes filters the API understands', () => {
         const brand = buildRequest({ kind: 'brand', name: 'apple' }, { market: 'US', sortBy: 'discount' });
+        expect(brand).toContain('https://api.dealseek.com/deals');
         expect(brand).toContain('brandName=apple');
         expect(brand).toContain('sortBy=discount');
         expect(brand).toContain('limit=99');
+        expect(brand).toContain('hasCoupon=true');
 
         const asin = buildRequest({ kind: 'asin', asin: 'B07T5BN3P2' }, { market: 'SA' });
         expect(asin).toContain('asins=B07T5BN3P2');
@@ -108,6 +110,7 @@ describe('requests', () => {
         expect(search).toContain('query=airpods');
         expect(search).toContain('semantic_search=true');
         expect(search).toContain('page=2');
+        expect(search).toContain('hasCoupon=true');
     });
 
     it('maps market subdomains', () => {
@@ -235,6 +238,52 @@ describe('fetchJson', () => {
         await expect(fetchJson(client, 'https://example.test', { market: 'SA', attempts: 1 })).rejects.toThrow(
             /HTTP 403 \(Cloudflare challenge\)/,
         );
+    });
+
+    it('retries a network error with a fresh client', async () => {
+        let calls = 0;
+        let rotations = 0;
+        const client = {
+            fetch: async () => {
+                calls++;
+                if (calls === 1) throw new Error('net::ERR_CONNECTION_RESET');
+                return response(200, { deals: [{ asin: 'B000000006' }], currency: 'SAR' });
+            },
+            rotate: async () => {
+                rotations++;
+            },
+        };
+
+        const result = await fetchJson(client, 'https://example.test', { market: 'SA' });
+        expect(calls).toBe(2);
+        expect(rotations).toBe(1);
+        expect(result.deals[0].asin).toBe('B000000006');
+    });
+
+    it('retries a Cloudflare block page with a fresh client and recovers', async () => {
+        let calls = 0;
+        let rotations = 0;
+        const client = {
+            fetch: async () => {
+                calls++;
+                return calls === 1
+                    ? {
+                          status: 403,
+                          ok: false,
+                          headers: { get: (name) => (name === 'retry-after' ? '0' : 'text/html') },
+                          text: async () => '<title>Attention Required! | Cloudflare</title>',
+                      }
+                    : response(200, { deals: [{ asin: 'B000000005' }], currency: 'SAR' });
+            },
+            rotate: async () => {
+                rotations++;
+            },
+        };
+
+        const result = await fetchJson(client, 'https://example.test', { market: 'SA' });
+        expect(calls).toBe(2);
+        expect(rotations).toBe(1);
+        expect(result.deals[0].asin).toBe('B000000005');
     });
 
     it('retries a 200 HTML challenge with a fresh client and recovers', async () => {

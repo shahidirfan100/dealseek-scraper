@@ -1,9 +1,17 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { log } from 'apify';
-import { request } from 'patchright';
+import { chromium } from 'patchright';
 
 const API = 'https://newestdealflow.dealseek.com';
+const API_US = 'https://api.dealseek.com';
 export const PAGE_LIMIT = 99;
 export const COLLECTION_LIMIT = 51;
+
+const dealsBase = (market) => (market === 'US' ? API_US : API);
 
 // Market codes accepted by the data API, with the Amazon storefront each one maps to.
 export const MARKETS = {
@@ -76,7 +84,7 @@ export function marketFromHost(host) {
     return match ? Object.keys(MARKETS).find((code) => MARKETS[code].site === match) : undefined;
 }
 
-export function buildRequest(target, { sortBy, page = 1 }) {
+export function buildRequest(target, { sortBy, page = 1, market }) {
     const params = new URLSearchParams();
     let path;
 
@@ -101,22 +109,38 @@ export function buildRequest(target, { sortBy, page = 1 }) {
             params.set('feedSource', 'explore');
         }
         if (sortBy) params.set('sortBy', sortBy);
+        params.set('hasCoupon', 'true');
     }
 
-    return `${API}${path}?${params}`;
+    const base = target.kind === 'collection' ? API : dealsBase(market);
+    return `${base}${path}?${params}`;
 }
 
-export function buildSearchRequest(query, { sortBy, page = 1 }) {
+export function buildSearchRequest(query, { sortBy, page = 1, market }) {
     const params = new URLSearchParams({
         page: String(page),
         limit: String(PAGE_LIMIT),
         feedSource: 'search',
         semantic_search: 'true',
         query,
+        hasCoupon: 'true',
     });
     if (sortBy) params.set('sortBy', sortBy);
-    return `${API}/deals?${params}`;
+    return `${dealsBase(market)}/deals?${params}`;
 }
+
+function uuidv7() {
+    const ts = Date.now().toString(16).padStart(12, '0');
+    const rand = randomBytes(9).toString('hex');
+    const variant = ((parseInt(rand[0], 16) % 4) + 8).toString(16);
+    const hex = `${ts}7${rand.slice(0, 3)}${variant}${rand.slice(3, 6)}${rand.slice(6, 18)}`;
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const sleep = (ms) =>
+    new Promise((resolve) => {
+        setTimeout(resolve, ms);
+    });
 
 export function toProxyOptions(proxyUrl) {
     if (!proxyUrl) return undefined;
@@ -129,39 +153,100 @@ export function toProxyOptions(proxyUrl) {
 }
 
 export async function createClient({ getProxyUrl } = {}) {
+    const anonymousId = uuidv7();
     let context;
+    let page;
+    let profileDir;
+    let pageReady = false;
     const open = async () => {
-        if (context) await context.dispose().catch(() => {});
+        if (context) {
+            await context.close().catch(() => {});
+            if (profileDir) rmSync(profileDir, { recursive: true, force: true });
+        }
         const proxy = toProxyOptions(await getProxyUrl?.());
-        context = await request.newContext(proxy ? { proxy } : {});
+        const usesUnblocker = (proxy?.username || '').toUpperCase().includes('UNBLOCKER');
+        profileDir = mkdtempSync(join(tmpdir(), 'dealseek-'));
+        context = await chromium.launchPersistentContext(profileDir, {
+            channel: 'chrome',
+            headless: false,
+            noViewport: true,
+            ignoreHTTPSErrors: usesUnblocker,
+            args: ['--disable-web-security'],
+            ...(proxy ? { proxy } : {}),
+        });
+        page = context.pages()[0] ?? (await context.newPage());
+        pageReady = false;
     };
     await open();
 
     return {
         async fetch(url, { headers } = {}) {
-            const response = await context.get(url, { headers });
-            const body = await response.text();
-            const responseHeaders = response.headers();
+            if (!pageReady) {
+                await page.setExtraHTTPHeaders({});
+                const { origin } = headers;
+                await page.goto(`${origin || API}/collections/top_50`, {
+                    waitUntil: 'domcontentloaded',
+                    timeout: 30000,
+                });
+                await page
+                    .waitForFunction(() => !/just a moment|attention required/i.test(document.title), null, {
+                        timeout: 20000,
+                    })
+                    .catch(() => {});
+                await page.waitForTimeout(1500);
+                pageReady = true;
+            }
+            const { origin } = headers;
+            const extra = {};
+            if (headers['x-marketplace']) extra['x-marketplace'] = headers['x-marketplace'];
+            if (origin) extra.origin = origin;
+            await page.setExtraHTTPHeaders(extra);
+            const result = await page.evaluate(
+                async ({ targetUrl, marketplace, anonymousId: id }) => {
+                    try {
+                        const response = await fetch(targetUrl, {
+                            headers: {
+                                ...(marketplace ? { 'x-marketplace': marketplace } : {}),
+                                'x-anonymous-id': id,
+                            },
+                        });
+                        const body = await response.text();
+                        return {
+                            ok: true,
+                            status: response.status,
+                            contentType: response.headers.get('content-type') ?? '',
+                            cfMitigated: response.headers.get('cf-mitigated') ?? '',
+                            retryAfter: response.headers.get('retry-after') ?? '',
+                            body,
+                        };
+                    } catch (error) {
+                        return { ok: false, error: String(error) };
+                    }
+                },
+                { targetUrl: url, marketplace: headers['x-marketplace'], anonymousId },
+            );
+            if (!result.ok) throw new Error(`Browser request failed: ${result.error}`);
+            const responseHeaders = {
+                'content-type': result.contentType,
+                'cf-mitigated': result.cfMitigated,
+                'retry-after': result.retryAfter,
+            };
             return {
-                status: response.status(),
-                ok: response.ok(),
+                status: result.status,
+                ok: result.status >= 200 && result.status < 300,
                 headers: { get: (name) => responseHeaders[name.toLowerCase()] ?? null },
-                text: async () => body,
+                text: async () => result.body,
             };
         },
         async rotate() {
             await open();
         },
         async close() {
-            if (context) await context.dispose();
+            if (context) await context.close().catch(() => {});
+            if (profileDir) rmSync(profileDir, { recursive: true, force: true });
         },
     };
 }
-
-const sleep = (ms) =>
-    new Promise((resolve) => {
-        setTimeout(resolve, ms);
-    });
 
 const MAX_RETRY_DELAY_MS = 10000;
 
@@ -177,11 +262,12 @@ function retryDelay(response, attempt) {
     return Math.min(ms, MAX_RETRY_DELAY_MS) + Math.floor(Math.random() * 250);
 }
 
-const CHALLENGE_RE = /just a moment|enable javascript and cookies|cf-chl|challenge-platform/i;
+const CHALLENGE_RE =
+    /just a moment|enable javascript and cookies|cf-chl|challenge-platform|attention required|cf-error-details|you have been blocked|error 1020/i;
 const isChallenge = (response, body) =>
     response.headers?.get?.('cf-mitigated') === 'challenge' || CHALLENGE_RE.test(body);
 
-export async function fetchJson(client, url, { market, siteHost, attempts = 3 } = {}) {
+export async function fetchJson(client, url, { market, siteHost, attempts = 5 } = {}) {
     const site = siteHost || MARKETS[market]?.site || 'dealseek.com';
     const headers = {
         'x-marketplace': market,
@@ -198,6 +284,7 @@ export async function fetchJson(client, url, { market, siteHost, attempts = 3 } 
             if (attempt < attempts) {
                 log.warning(`Request failed (${error.message}), retrying ${attempt}/${attempts - 1}`);
                 await sleep(retryDelay({}, attempt));
+                await client.rotate?.();
                 continue;
             }
             throw new Error(`DealSeek request failed: ${error.message}`);
@@ -228,7 +315,8 @@ export async function fetchJson(client, url, { market, siteHost, attempts = 3 } 
             const body = await response.text();
             const contentType = response.headers?.get?.('content-type') ?? '';
             const challenge = isChallenge(response, body);
-            if (challenge || (response.ok && /text\/html/i.test(contentType))) {
+            const html = /text\/html/i.test(contentType);
+            if (challenge || (response.status === 403 && html) || (response.ok && html)) {
                 lastError = new Error(
                     `DealSeek request failed: HTTP ${response.status} (${
                         challenge ? 'Cloudflare challenge' : 'HTML response'

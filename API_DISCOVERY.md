@@ -1,6 +1,6 @@
 # DealSeek API discovery
 
-Recorded 2026-11-21 against `https://sa.dealseek.com/collections/top_50?aisearch=true&collectionSlug=top_50&sort_by=recommended`. Transport re-verified 2026-12-27 with Patchright request contexts.
+Recorded 2026-11-21 against `https://sa.dealseek.com/collections/top_50?aisearch=true&collectionSlug=top_50&sort_by=recommended`. Transport re-verified 2026-12-27 with a Patchright persistent Chrome browser.
 
 ## Target
 
@@ -35,12 +35,14 @@ Accepted codes and currencies, verified by response:
 | AU   | AUD      | A39IBJ37TRP1C6 |
 | SG   | SGD      | A19VAU5U5O7RUS |
 
-No cookies, tokens, or signature are needed. HTTP/2 is on by default and was not disabled. No session bootstrap is required. A direct cold request from a local network returned HTTP 200 with the same payload as the browser on 2026-12-15. On 2026-12-21 Cloudflare began challenging bare API requests with HTTP 403 `Just a moment...`; adding `origin` for the DealSeek site host restored HTTP 200. On 2026-12-22 Cloudflare also challenged requests that carried `referer` and started blocking impit's default `chrome` alias (Chrome 124), so the request used `x-marketplace` and `origin` only with profile `chrome157`. On 2026-12-27 Cloudflare hard-blocked all impit profiles on `/deals` and `/collections/carousel` with `Attention Required! | Cloudflare` while a real browser and Playwright/Patchright request contexts returned HTTP 200 JSON. The request client is now Patchright's request context with `x-marketplace` and `origin`; no browser process is launched. Cloud runs need the Apify Residential proxy because DealSeek may reject datacenter and cloud IPs, so `proxyConfiguration` defaults to `useApifyProxy: true` with `apifyProxyGroups: ["RESIDENTIAL"]`.
+No cookies, tokens, or signature are needed. HTTP/2 is on by default and was not disabled. No session bootstrap is required. A direct cold request from a local network returned HTTP 200 with the same payload as the browser on 2026-12-15. On 2026-12-21 Cloudflare began challenging bare API requests with HTTP 403 `Just a moment...`; adding `origin` for the DealSeek site host restored HTTP 200. On 2026-12-22 Cloudflare also challenged requests that carried `referer` and started blocking impit's default `chrome` alias (Chrome 124), so the request used `x-marketplace` and `origin` only with profile `chrome157`. On 2026-12-27 Cloudflare hard-blocked all impit profiles on `/deals` and `/collections/carousel` with `Attention Required! | Cloudflare`. Patchright request contexts also began returning 403 after a short window, so the transport is now a Patchright persistent Chrome browser (headless false under Xvfb, `channel: chrome`, `--disable-web-security`) that loads the market collection page and issues the API fetch from that page with `x-marketplace`, `origin`, and an `x-anonymous-id` UUIDv7. `hasCoupon=true` is appended to `/deals` requests because Cloudflare returns 403 for sparse `/deals` queries without it; the API still returned the full 32-row `airpods` search. US `/deals` requests use `https://api.dealseek.com`. Cloud runs need the Apify Residential proxy because DealSeek may reject datacenter and cloud IPs, so `proxyConfiguration` defaults to `useApifyProxy: true` with `apifyProxyGroups: ["RESIDENTIAL"]`.
 
 ## Request contract (method, URL, params, headers, auth)
 
 - Method: GET. No auth, no cookies.
-- Required headers: `x-marketplace`, `origin: https://<site-host>`. The site host is the start URL host, or the market site (`sa.dealseek.com` for `SA`) when the input has no URL. Send no `referer` header.
+- Required browser headers: `x-marketplace`, `origin: https://<site-host>`, `x-anonymous-id: <uuidv7>`. The site host is the start URL host, or the market site (`sa.dealseek.com` for `SA`) when the input has no URL. Send no `referer` header manually.
+- `/deals` requests include `hasCoupon=true`. Cloudflare returns 403 for sparse `/deals` queries without it; the API ignores it and returned the same 32 rows for `airpods`.
+- `/deals` for market `US` uses `https://api.dealseek.com`; collection and other markets use `https://newestdealflow.dealseek.com`.
 - `page` is 1-based.
 - `limit` accepts values up to 120; above that the API falls back to its 24 default. Cloudflare returns 403 for the exact query values `limit=100` on `/deals` and `limit=50` on `/collections/carousel`; 99 and 51 return the same payload sizes and pass. The actor uses `PAGE_LIMIT=99` and `COLLECTION_LIMIT=51`.
 - `sortBy` values that change the order: `discount`, `price_low_to_high`, `price_high_to_low`, `newest`, `rating`, `recommended`.
@@ -122,6 +124,9 @@ Probed and rejected market codes: `AE`, `GB`, `MX`, `BR`, `IN`, `JP`, `TR`, `EG`
 | 2026-12-27 | Local failure log `HTTP 403 (Cloudflare challenge)` on collection and `/deals` | Cloudflare now returns `Attention Required!` to every impit profile on deal endpoints while a browser/Playwright request context returns 200 | Replaced impit transport with Patchright request context; kept headers, parsing, retry, and output contract; verified locally across SA/US/UK endpoints |
 | 2026-12-27 | Browser fetch returned `net::ERR_FAILED` for `/deals?limit=100` and collections with `limit=50` | Cloudflare blocks the exact limit values `100` and `50` on those paths | Use `PAGE_LIMIT=99` and `COLLECTION_LIMIT=51`; pagination stop condition uses the same constants |
 | 2026-12-27 | Category-only input returned unfiltered Top 50 deals | The schema default URL won over the category mode | Category now selects the filtered explore feed when no non-collection URL is supplied; verified Beauty results contain only Beauty items |
+| 2026-12-27 | Sparse `/deals` requests returned 403 while collection returned 200 | Cloudflare now requires `hasCoupon=true` on `/deals`; API ignores the flag | Added `hasCoupon=true` to `/deals` requests; verified `airpods` search returned 200 with 32 rows |
+| 2026-12-27 | US `/deals` returned 403 on `newestdealflow`, while site requests use `api.dealseek.com` | US uses the API gateway host | Routed US `/deals` to `api.dealseek.com`; US still returned 403 in final cloud checks |
+| 2026-12-27 | After many probe/session runs, 403 `Attention Required!` returned across fresh residential sessions including the site's own `/deals` XHR and site pages at times | Target WAF/IP reputation blocked the proxy sessions; Unblocker returned proxy 502 | Added persistent Chrome transport and five-attempt session rotation; verified successful runs earlier in the day (`zy2vUWdVchbKOu98p` search, `hjNCUc3M7bdPW5StG` search). Final small/large verification blocked by target WAF; needs cooldown or alternate proxy/IP |
 
 ## Reliability checks (2026-12-27)
 
