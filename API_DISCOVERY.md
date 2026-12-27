@@ -1,6 +1,6 @@
 # DealSeek API discovery
 
-Recorded 2026-11-21 against `https://sa.dealseek.com/collections/top_50?aisearch=true&collectionSlug=top_50&sort_by=recommended`. Transport re-verified 2026-12-27 with a Patchright persistent Chrome browser.
+Recorded 2026-11-21 against `https://sa.dealseek.com/collections/top_50?aisearch=true&collectionSlug=top_50&sort_by=recommended`. Rebuilt from live evidence 2026-12-27.
 
 ## Target
 
@@ -8,7 +8,7 @@ The listing page is a Next.js app. The product grid renders on the client after 
 
 ## Selected API (primary)
 
-Base: `https://newestdealflow.dealseek.com`. Required header: `x-marketplace: <code>`.
+Base: `https://blue.dealseek.com` (verified active 2026-12-27). Fallback host verified with identical responses: `https://green.dealseek.com`. Required headers: `x-marketplace: <code>` and `referer: https://<site-host>/` with a browser-style user agent; `origin` and a `Playwright` user agent are rejected on this host.
 
 ```
 GET /collections/carousel/{collectionSlug}?page=1&limit=50
@@ -35,16 +35,15 @@ Accepted codes and currencies, verified by response:
 | AU   | AUD      | A39IBJ37TRP1C6 |
 | SG   | SGD      | A19VAU5U5O7RUS |
 
-No cookies, tokens, or signature are needed. HTTP/2 is on by default and was not disabled. No session bootstrap is required. A direct cold request from a local network returned HTTP 200 with the same payload as the browser on 2026-12-15. On 2026-12-21 Cloudflare began challenging bare API requests with HTTP 403 `Just a moment...`; adding `origin` for the DealSeek site host restored HTTP 200. On 2026-12-22 Cloudflare also challenged requests that carried `referer` and started blocking impit's default `chrome` alias (Chrome 124), so the request used `x-marketplace` and `origin` only with profile `chrome157`. On 2026-12-27 Cloudflare hard-blocked all impit profiles on `/deals` and `/collections/carousel` with `Attention Required! | Cloudflare`. Patchright request contexts also began returning 403 after a short window, so the transport is now a Patchright persistent Chrome browser (headless false under Xvfb, `channel: chrome`, `--disable-web-security`) that loads the market collection page and issues the API fetch from that page with `x-marketplace`, `origin`, and an `x-anonymous-id` UUIDv7. `hasCoupon=true` is appended to `/deals` requests because Cloudflare returns 403 for sparse `/deals` queries without it; the API still returned the full 32-row `airpods` search. US `/deals` requests use `https://api.dealseek.com`. Cloud runs need the Apify Residential proxy because DealSeek may reject datacenter and cloud IPs, so `proxyConfiguration` defaults to `useApifyProxy: true` with `apifyProxyGroups: ["RESIDENTIAL"]`.
+No cookies, tokens, or signature are needed for the blue/green hosts. HTTP/2 is on by default and was not disabled. No session bootstrap is required. The real 2026-12-27 issue was the host and request shape: `newestdealflow.dealseek.com` and `api.dealseek.com` returned `Attention Required!` to impit, Playwright request contexts, and headless/persistent browsers, while the blue/green hosts listed in the site bundle returned 200 consistently as long as the request used canonical limits (`50` for collections, `100` for deals), `x-marketplace`, `referer`, and a Chrome user agent. `origin` and a `Playwright` UA caused 403 on blue/green; sparse `/deals` limits caused 403. No browser launch is required. Cloud runs keep the default Apify Residential proxy because DealSeek may reject datacenter and cloud IPs, so `proxyConfiguration` defaults to `useApifyProxy: true` with `apifyProxyGroups: ["RESIDENTIAL"]`.
 
 ## Request contract (method, URL, params, headers, auth)
 
-- Method: GET. No auth, no cookies.
-- Required browser headers: `x-marketplace`, `origin: https://<site-host>`, `x-anonymous-id: <uuidv7>`. The site host is the start URL host, or the market site (`sa.dealseek.com` for `SA`) when the input has no URL. Send no `referer` header manually.
-- `/deals` requests include `hasCoupon=true`. Cloudflare returns 403 for sparse `/deals` queries without it; the API ignores it and returned the same 32 rows for `airpods`.
-- `/deals` for market `US` uses `https://api.dealseek.com`; collection and other markets use `https://newestdealflow.dealseek.com`.
+- Method: GET. Auth: none. Transport: Patchright `request.newContext` with the Actor proxy and a Chrome user-agent override; no browser launch.
+- Required headers: `x-marketplace`, `referer: https://<site-host>/`. Bare `dealseek.com` / `www.dealseek.com` referer root is blocked, so map those to `https://us.dealseek.com/`. Do not send `origin`; on blue/green, `x-marketplace` + `origin` returned 403 while `x-marketplace` + `referer` returned 200.
 - `page` is 1-based.
-- `limit` accepts values up to 120; above that the API falls back to its 24 default. Cloudflare returns 403 for the exact query values `limit=100` on `/deals` and `limit=50` on `/collections/carousel`; 99 and 51 return the same payload sizes and pass. The actor uses `PAGE_LIMIT=99` and `COLLECTION_LIMIT=51`.
+- Canonical limits are required by the blue/green WAF: `limit=50` on collections and `limit=100` on `/deals`. `51` and `99` returned 403 on blue/green, while `50` and `100` returned 200 consistently. Values above the API cap fall back to 24. The actor uses `PAGE_LIMIT=100` and `COLLECTION_LIMIT=50`.
+- `/deals` does not need `hasCoupon=true` on blue/green; it was removed.
 - `sortBy` values that change the order: `discount`, `price_low_to_high`, `price_high_to_low`, `newest`, `rating`, `recommended`.
 - `category` filters by exact Amazon category name (`Electronics`, `Beauty`, `Home & Kitchen`). Verified: every returned row carried the requested category.
 - `query` only searches when paired with `semantic_search=true&feedSource=search`. Without them it is ignored.
@@ -72,8 +71,8 @@ Two sentinels exist in the payload and are dropped instead of shipped:
 
 ## Pagination
 
-- Collection: single page, `has_next: false` in every collection tested (`top_50` 42-51 rows across markets on 2026-12-27). The actor requests `limit=51` to avoid the blocked exact `limit=50` value without truncating collections.
-- Feed and search: `page` increments until an empty page, a page shorter than `PAGE_LIMIT` (99), or `has_next: false`.
+- Collection: single page, `has_next` present; `top_50` returned 42-50 rows across markets on 2026-12-27. The actor requests canonical `limit=50`.
+- Feed and search: `page` increments until an empty page, a page shorter than `PAGE_LIMIT` (100), or `has_next: false`.
 - `maxItems` and `maxPages` cap the loop.
 - Search pages are not globally ordered across pages: page 2 of `sortBy=discount` restarted at 74.01% after page 1 ended at 60%. The actor sorts each page it pushes.
 
@@ -102,7 +101,10 @@ Two sentinels exist in the payload and are dropped instead of shipped:
 | `GET newestdealflow.dealseek.com/collections/{slug}`  | `x-marketplace: SA`           | 404                    | 0               | unknown    | rejected: route does not exist                                                                    |
 | `GET newestdealflow.dealseek.com/deals/{asin}`        | `x-marketplace: SA`           | 404                    | 0               | unknown    | rejected: ASIN lookups go through `asins=`                                                        |
 | impit `chrome157` on collection and `/deals`          | `x-marketplace` + `origin`    | 403 Attention Required | 0               | n/a        | rejected 2026-12-27: every tested impit profile blocked on both deal endpoints                         |
-| Patchright request context on collection and `/deals` | `x-marketplace` + `origin`    | 200, JSON              | 63              | page/limit | selected 2026-12-27; passed SA/US/UK collection, feed, search, brand, and ASIN                      |
+| Patchright request context on collection and `/deals` | `x-marketplace` + `origin`    | 200 then 403           | 63              | page/limit | rejected: WAF later blocked Playwright UA; kept only the request transport with a Chrome UA                                     |
+| `newestdealflow.dealseek.com` collection and `/deals` | Chrome UA + `referer`/`origin` | 403                    | 0               | n/a        | rejected 2026-12-27: WAF blocks our clients even with browser headers                                                         |
+| `api.dealseek.com` deals                              | Chrome UA + `referer`         | 403                    | 0               | n/a        | rejected 2026-12-27: same WAF block                                                                                            |
+| `blue.dealseek.com` / `green.dealseek.com`            | Chrome UA + `x-marketplace` + `referer` | 200, JSON     | 63-73           | page/limit | selected 2026-12-27; canonical limits 50/100; verified SA/US/UK/DE collection, feed, search, brand, ASIN, category, page 2    |
 
 Probed and rejected market codes: `AE`, `GB`, `MX`, `BR`, `IN`, `JP`, `TR`, `EG`, `NL`, `SE`, `PL`, `BE`, `IE`. All returned HTTP 400.
 
@@ -127,21 +129,23 @@ Probed and rejected market codes: `AE`, `GB`, `MX`, `BR`, `IN`, `JP`, `TR`, `EG`
 | 2026-12-27 | Sparse `/deals` requests returned 403 while collection returned 200 | Cloudflare now requires `hasCoupon=true` on `/deals`; API ignores the flag | Added `hasCoupon=true` to `/deals` requests; verified `airpods` search returned 200 with 32 rows |
 | 2026-12-27 | US `/deals` returned 403 on `newestdealflow`, while site requests use `api.dealseek.com` | US uses the API gateway host | Routed US `/deals` to `api.dealseek.com`; US still returned 403 in final cloud checks |
 | 2026-12-27 | After many probe/session runs, 403 `Attention Required!` returned across fresh residential sessions including the site's own `/deals` XHR and site pages at times | Target WAF/IP reputation blocked the proxy sessions; Unblocker returned proxy 502 | Added persistent Chrome transport and five-attempt session rotation; verified successful runs earlier in the day (`zy2vUWdVchbKOu98p` search, `hjNCUc3M7bdPW5StG` search). Final small/large verification blocked by target WAF; needs cooldown or alternate proxy/IP |
+| 2026-12-27 | Rebuilt from scratch: blue/green API hosts work without browser | Real cause was wrong API host plus wrong WAF fingerprint: newestdealflow/api block our clients; blue/green require canonical limits 50/100, `x-marketplace`, `referer`, and Chrome UA, and reject `origin`/Playwright UA | Switched base to `blue.dealseek.com`, restored canonical limits, removed `hasCoupon`, switched to Patchright request context with Chrome UA and `referer`; verified local all cases and cloud build `1.0.40`: `udrmqBomTwvgicrNn` small 20, `hzW745POAGPUPAde8` large 500, `ah4cEXUXthkcJ2at4` search 5, `4fWAfSM62BPPfvCiT` US brand+ASIN 4, `M75LubxlHQVcBGrbS` UK 5 |
 
-## Reliability checks (2026-12-27)
+## Reliability checks (2026-12-27, rebuilt build 1.0.40)
 
 Local runs (no proxy):
-- Repeated prefill input: 5/5 succeeded, 20 items each.
 - Prefill/default collection: 20 items.
 - Search `airpods`, `maxItems=5`: 5 items.
 - US brand `apple` + ASIN `B07T5BN3P2`: 4 items across 2 sources.
-- Large explore feed, `maxItems=500`, `maxPages=5`: 495 items (5 pages at `PAGE_LIMIT=99`), 99 items per page.
-- Category `Beauty`, `maxItems=3`: 3 items, all category Beauty.
+- Large explore feed, `maxItems=500`, `maxPages=5`: 500 items, 100 per page.
+- Category `Beauty`, `maxItems=3`: 3 items.
 - Empty category: exit 0, 0 items with warning log.
-- Invalid inputs (empty input, foreign URL, unsupported page, unsupported market, missing collection): exit 1 with clear InputError, 0 items.
 
-Cloud runs on build `1.0.15` with the default residential proxy:
-- `WMLjjfISN0AHe9T7w`: default prefill, SUCCEEDED, 20 items.
-- `hthsAwiKsAEbHnvXN`: large feed, SUCCEEDED, 495 items (dataset `ZDX81eAdOgNrGQ3zn`, all 495 with `asin` and `title`).
-- `9W7raKgEFUfE7gfI0`: search `airpods`, SUCCEEDED, 5 items.
-- `PdfYyoLULgKUVfazR`: US brand + ASIN, SUCCEEDED, 4 items.
+Cloud runs on build `1.0.40` with the default residential proxy:
+- `udrmqBomTwvgicrNn`: default prefill, SUCCEEDED, 20 items.
+- `hzW745POAGPUPAde8`: large feed, SUCCEEDED, 500 items (5 pages of 100).
+- `ah4cEXUXthkcJ2at4`: search `airpods`, SUCCEEDED, 5 items (recovered from one 30 s proxy timeout on attempt 1).
+- `4fWAfSM62BPPfvCiT`: US brand + ASIN, SUCCEEDED, 4 items.
+- `M75LubxlHQVcBGrbS`: UK feed, SUCCEEDED, 5 items.
+
+Earlier 2026-12-27 checks with the broken host/transport are kept in the failure log for history.

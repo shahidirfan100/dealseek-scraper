@@ -125,8 +125,8 @@ async function main() {
             for (let page = 1; page <= maxPages; page++) {
                 let request =
                     target.kind === 'search'
-                        ? buildSearchRequest(target.query, { sortBy, page, market: target.market })
-                        : buildRequest(target, { sortBy, page, market: target.market });
+                        ? buildSearchRequest(target.query, { sortBy, page })
+                        : buildRequest(target, { sortBy, page });
 
                 if (target.kind !== 'collection' && category) {
                     const withCategory = new URL(request);

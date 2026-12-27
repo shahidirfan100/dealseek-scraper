@@ -92,16 +92,15 @@ describe('parseTarget', () => {
 describe('requests', () => {
     it('uses the collection endpoint for collection slugs', () => {
         const url = buildRequest({ kind: 'collection', slug: 'top_50' }, { market: 'SA', sortBy: 'discount' });
-        expect(url).toBe('https://newestdealflow.dealseek.com/collections/carousel/top_50?page=1&limit=51');
+        expect(url).toBe('https://blue.dealseek.com/collections/carousel/top_50?page=1&limit=50');
     });
 
     it('passes filters the API understands', () => {
         const brand = buildRequest({ kind: 'brand', name: 'apple' }, { market: 'US', sortBy: 'discount' });
-        expect(brand).toContain('https://api.dealseek.com/deals');
+        expect(brand).toContain('https://blue.dealseek.com/deals');
         expect(brand).toContain('brandName=apple');
         expect(brand).toContain('sortBy=discount');
-        expect(brand).toContain('limit=99');
-        expect(brand).toContain('hasCoupon=true');
+        expect(brand).toContain('limit=100');
 
         const asin = buildRequest({ kind: 'asin', asin: 'B07T5BN3P2' }, { market: 'SA' });
         expect(asin).toContain('asins=B07T5BN3P2');
@@ -110,7 +109,7 @@ describe('requests', () => {
         expect(search).toContain('query=airpods');
         expect(search).toContain('semantic_search=true');
         expect(search).toContain('page=2');
-        expect(search).toContain('hasCoupon=true');
+        expect(search).toContain('limit=100');
     });
 
     it('maps market subdomains', () => {
@@ -201,7 +200,7 @@ describe('fetchJson', () => {
         expect(result.deals[0].asin).toBe('B000000002');
     });
 
-    it('sends marketplace plus matching site origin', async () => {
+    it('sends marketplace plus matching site referer', async () => {
         let seen;
         const client = {
             fetch: async (_url, options) => {
@@ -213,8 +212,21 @@ describe('fetchJson', () => {
         await fetchJson(client, 'https://example.test', { market: 'SA', siteHost: 'sa.dealseek.com' });
         expect(seen.headers).toEqual({
             'x-marketplace': 'SA',
-            origin: 'https://sa.dealseek.com',
+            referer: 'https://sa.dealseek.com/',
         });
+    });
+
+    it('maps the bare US host to the us referer', async () => {
+        let seen;
+        const client = {
+            fetch: async (_url, options) => {
+                seen = options;
+                return response(200, { deals: [{ asin: 'B000000007' }], currency: 'USD' });
+            },
+        };
+
+        await fetchJson(client, 'https://example.test', { market: 'US', siteHost: 'dealseek.com' });
+        expect(seen.headers.referer).toBe('https://us.dealseek.com/');
     });
 
     it('does not retry permanent 4xx responses', async () => {

@@ -1,17 +1,11 @@
-import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { log } from 'apify';
-import { chromium } from 'patchright';
+import { request } from 'patchright';
 
-const API = 'https://newestdealflow.dealseek.com';
-const API_US = 'https://api.dealseek.com';
-export const PAGE_LIMIT = 99;
-export const COLLECTION_LIMIT = 51;
-
-const dealsBase = (market) => (market === 'US' ? API_US : API);
+const API = 'https://blue.dealseek.com';
+export const PAGE_LIMIT = 100;
+export const COLLECTION_LIMIT = 50;
+const BROWSER_UA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
 
 // Market codes accepted by the data API, with the Amazon storefront each one maps to.
 export const MARKETS = {
@@ -84,7 +78,7 @@ export function marketFromHost(host) {
     return match ? Object.keys(MARKETS).find((code) => MARKETS[code].site === match) : undefined;
 }
 
-export function buildRequest(target, { sortBy, page = 1, market }) {
+export function buildRequest(target, { sortBy, page = 1 }) {
     const params = new URLSearchParams();
     let path;
 
@@ -109,32 +103,21 @@ export function buildRequest(target, { sortBy, page = 1, market }) {
             params.set('feedSource', 'explore');
         }
         if (sortBy) params.set('sortBy', sortBy);
-        params.set('hasCoupon', 'true');
     }
 
-    const base = target.kind === 'collection' ? API : dealsBase(market);
-    return `${base}${path}?${params}`;
+    return `${API}${path}?${params}`;
 }
 
-export function buildSearchRequest(query, { sortBy, page = 1, market }) {
+export function buildSearchRequest(query, { sortBy, page = 1 }) {
     const params = new URLSearchParams({
         page: String(page),
         limit: String(PAGE_LIMIT),
         feedSource: 'search',
         semantic_search: 'true',
         query,
-        hasCoupon: 'true',
     });
     if (sortBy) params.set('sortBy', sortBy);
-    return `${dealsBase(market)}/deals?${params}`;
-}
-
-function uuidv7() {
-    const ts = Date.now().toString(16).padStart(12, '0');
-    const rand = randomBytes(9).toString('hex');
-    const variant = ((parseInt(rand[0], 16) % 4) + 8).toString(16);
-    const hex = `${ts}7${rand.slice(0, 3)}${variant}${rand.slice(3, 6)}${rand.slice(6, 18)}`;
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return `${API}/deals?${params}`;
 }
 
 const sleep = (ms) =>
@@ -153,97 +136,34 @@ export function toProxyOptions(proxyUrl) {
 }
 
 export async function createClient({ getProxyUrl } = {}) {
-    const anonymousId = uuidv7();
     let context;
-    let page;
-    let profileDir;
-    let pageReady = false;
     const open = async () => {
-        if (context) {
-            await context.close().catch(() => {});
-            if (profileDir) rmSync(profileDir, { recursive: true, force: true });
-        }
+        if (context) await context.dispose().catch(() => {});
         const proxy = toProxyOptions(await getProxyUrl?.());
-        const usesUnblocker = (proxy?.username || '').toUpperCase().includes('UNBLOCKER');
-        profileDir = mkdtempSync(join(tmpdir(), 'dealseek-'));
-        context = await chromium.launchPersistentContext(profileDir, {
-            channel: 'chrome',
-            headless: false,
-            noViewport: true,
-            ignoreHTTPSErrors: usesUnblocker,
-            args: ['--disable-web-security'],
+        context = await request.newContext({
             ...(proxy ? { proxy } : {}),
+            extraHTTPHeaders: { 'user-agent': BROWSER_UA },
         });
-        page = context.pages()[0] ?? (await context.newPage());
-        pageReady = false;
     };
     await open();
 
     return {
         async fetch(url, { headers } = {}) {
-            if (!pageReady) {
-                await page.setExtraHTTPHeaders({});
-                const { origin } = headers;
-                await page.goto(`${origin || API}/collections/top_50`, {
-                    waitUntil: 'domcontentloaded',
-                    timeout: 30000,
-                });
-                await page
-                    .waitForFunction(() => !/just a moment|attention required/i.test(document.title), null, {
-                        timeout: 20000,
-                    })
-                    .catch(() => {});
-                await page.waitForTimeout(1500);
-                pageReady = true;
-            }
-            const { origin } = headers;
-            const extra = {};
-            if (headers['x-marketplace']) extra['x-marketplace'] = headers['x-marketplace'];
-            if (origin) extra.origin = origin;
-            await page.setExtraHTTPHeaders(extra);
-            const result = await page.evaluate(
-                async ({ targetUrl, marketplace, anonymousId: id }) => {
-                    try {
-                        const response = await fetch(targetUrl, {
-                            headers: {
-                                ...(marketplace ? { 'x-marketplace': marketplace } : {}),
-                                'x-anonymous-id': id,
-                            },
-                        });
-                        const body = await response.text();
-                        return {
-                            ok: true,
-                            status: response.status,
-                            contentType: response.headers.get('content-type') ?? '',
-                            cfMitigated: response.headers.get('cf-mitigated') ?? '',
-                            retryAfter: response.headers.get('retry-after') ?? '',
-                            body,
-                        };
-                    } catch (error) {
-                        return { ok: false, error: String(error) };
-                    }
-                },
-                { targetUrl: url, marketplace: headers['x-marketplace'], anonymousId },
-            );
-            if (!result.ok) throw new Error(`Browser request failed: ${result.error}`);
-            const responseHeaders = {
-                'content-type': result.contentType,
-                'cf-mitigated': result.cfMitigated,
-                'retry-after': result.retryAfter,
-            };
+            const response = await context.get(url, { headers });
+            const body = await response.text();
+            const responseHeaders = response.headers();
             return {
-                status: result.status,
-                ok: result.status >= 200 && result.status < 300,
+                status: response.status(),
+                ok: response.ok(),
                 headers: { get: (name) => responseHeaders[name.toLowerCase()] ?? null },
-                text: async () => result.body,
+                text: async () => body,
             };
         },
         async rotate() {
             await open();
         },
         async close() {
-            if (context) await context.close().catch(() => {});
-            if (profileDir) rmSync(profileDir, { recursive: true, force: true });
+            if (context) await context.dispose();
         },
     };
 }
@@ -268,10 +188,11 @@ const isChallenge = (response, body) =>
     response.headers?.get?.('cf-mitigated') === 'challenge' || CHALLENGE_RE.test(body);
 
 export async function fetchJson(client, url, { market, siteHost, attempts = 5 } = {}) {
-    const site = siteHost || MARKETS[market]?.site || 'dealseek.com';
+    const site = siteHost || MARKETS[market]?.site || 'sa.dealseek.com';
+    const refererHost = site === 'dealseek.com' || site === 'www.dealseek.com' ? 'us.dealseek.com' : site;
     const headers = {
         'x-marketplace': market,
-        origin: `https://${site}`,
+        referer: `https://${refererHost}/`,
     };
     let lastError;
 
