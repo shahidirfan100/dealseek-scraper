@@ -1,9 +1,9 @@
 import { log } from 'apify';
-import { Impit } from 'impit';
+import { request } from 'patchright';
 
 const API = 'https://newestdealflow.dealseek.com';
-const PAGE_LIMIT = 100;
-const COLLECTION_LIMIT = 50;
+export const PAGE_LIMIT = 99;
+export const COLLECTION_LIMIT = 51;
 
 // Market codes accepted by the data API, with the Amazon storefront each one maps to.
 export const MARKETS = {
@@ -118,13 +118,44 @@ export function buildSearchRequest(query, { sortBy, page = 1 }) {
     return `${API}/deals?${params}`;
 }
 
-export function createClient({ proxyUrl } = {}) {
-    return new Impit({
-        // The plain `chrome` alias in impit 0.14 maps to an old Chrome 124 profile.
-        browser: 'chrome157',
-        proxyUrl,
-        timeout: 30000,
-    });
+export function toProxyOptions(proxyUrl) {
+    if (!proxyUrl) return undefined;
+    const url = new URL(proxyUrl);
+    return {
+        server: `${url.protocol}//${url.host}`,
+        ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
+        ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    };
+}
+
+export async function createClient({ getProxyUrl } = {}) {
+    let context;
+    const open = async () => {
+        if (context) await context.dispose().catch(() => {});
+        const proxy = toProxyOptions(await getProxyUrl?.());
+        context = await request.newContext(proxy ? { proxy } : {});
+    };
+    await open();
+
+    return {
+        async fetch(url, { headers } = {}) {
+            const response = await context.get(url, { headers });
+            const body = await response.text();
+            const responseHeaders = response.headers();
+            return {
+                status: response.status(),
+                ok: response.ok(),
+                headers: { get: (name) => responseHeaders[name.toLowerCase()] ?? null },
+                text: async () => body,
+            };
+        },
+        async rotate() {
+            await open();
+        },
+        async close() {
+            if (context) await context.dispose();
+        },
+    };
 }
 
 const sleep = (ms) =>

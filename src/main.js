@@ -4,12 +4,14 @@ import {
     ACCEPTED_FORMS,
     buildRequest,
     buildSearchRequest,
+    COLLECTION_LIMIT,
     createClient,
     fetchJson,
     InputError,
     marketFromHost,
     MARKETS,
     normalizeDeal,
+    PAGE_LIMIT,
     parseTarget,
     passesFilters,
     sortRows,
@@ -54,14 +56,19 @@ async function main() {
         targets.push(target);
     };
 
+    const parsedStartTargets = query ? [] : startUrls.map(parseTarget);
+    const startsAreCollectionsOnly =
+        parsedStartTargets.length > 0 && parsedStartTargets.every((target) => target.kind === 'collection');
+
     // A supplied query wins over URLs: the schema also ships a default URL, so mixing both would
-    // silently append a collection to every keyword run.
+    // silently append a collection to every keyword run. A category also wins over the default
+    // collection because collections do not support category filtering.
     if (query) {
         targets.push({ kind: 'search', query });
-    } else if (startUrls.length) {
-        for (const raw of startUrls) addTarget(parseTarget(raw));
-    } else if (category) {
+    } else if (category && (!parsedStartTargets.length || startsAreCollectionsOnly)) {
         addTarget({ kind: 'feed', feed: 'explore', category });
+    } else if (parsedStartTargets.length) {
+        for (const target of parsedStartTargets) addTarget(target);
     }
 
     if (!targets.length) {
@@ -99,72 +106,73 @@ async function main() {
     const proxyConfiguration = input.proxyConfiguration
         ? await Actor.createProxyConfiguration(input.proxyConfiguration)
         : undefined;
-    const client = {
-        current: createClient({ proxyUrl: await proxyConfiguration?.newUrl() }),
-        async rotate() {
-            if (proxyConfiguration) this.current = createClient({ proxyUrl: await proxyConfiguration.newUrl() });
-        },
-        fetch(...args) {
-            return this.current.fetch(...args);
-        },
-    };
+    const client = await createClient({
+        getProxyUrl: proxyConfiguration ? () => proxyConfiguration.newUrl() : undefined,
+    });
     const seenDeals = new Set();
     let totalSaved = 0;
 
     const markets = [...new Set(targets.map((target) => target.market))];
     log.info(`Market(s) ${markets.join(', ')}, ${targets.length} source(s), up to ${maxItems} deals`);
 
-    for (const target of targets) {
-        if (totalSaved >= maxItems) break;
-        const label = describeTarget(target);
-        const siteHost = target.host || MARKETS[target.market].site;
-
-        for (let page = 1; page <= maxPages; page++) {
-            let request =
-                target.kind === 'search'
-                    ? buildSearchRequest(target.query, { sortBy, page })
-                    : buildRequest(target, { sortBy, page });
-
-            if (target.kind !== 'collection' && category) {
-                const withCategory = new URL(request);
-                withCategory.searchParams.set('category', category);
-                request = withCategory.toString();
-            }
-
-            const response = await fetchJson(client, request, { market: target.market, siteHost });
-            if (response.notFound) {
-                throw new InputError(`DealSeek has no ${label}. Check the URL or collection slug and try again.`);
-            }
-            if (!response.deals.length) break;
-
-            const pageRows = [];
-            for (const deal of response.deals) {
-                if (totalSaved + pageRows.length >= maxItems) break;
-                const row = normalizeDeal(deal, {
-                    market: target.market,
-                    currency: response.currency,
-                    marketplaceId: response.marketplaceId,
-                    siteHost,
-                });
-                if (!row) continue;
-
-                const key = row.dealId || row.asin;
-                if (seenDeals.has(key) || !passesFilters(row, filters)) continue;
-
-                seenDeals.add(key);
-                pageRows.push(row);
-            }
-
-            // Push every finished page so a later failure cannot lose earlier progress.
-            if (pageRows.length) {
-                await Dataset.pushData(sortRows(pageRows, sortBy));
-                totalSaved += pageRows.length;
-                log.info(`Saved ${pageRows.length} deal(s) from ${label}. Total: ${totalSaved}/${maxItems}`);
-            }
-
+    try {
+        for (const target of targets) {
             if (totalSaved >= maxItems) break;
-            if (response.hasNext === false || response.deals.length < (target.kind === 'collection' ? 50 : 100)) break;
+            const label = describeTarget(target);
+            const siteHost = target.host || MARKETS[target.market].site;
+            const pageSize = target.kind === 'collection' ? COLLECTION_LIMIT : PAGE_LIMIT;
+
+            for (let page = 1; page <= maxPages; page++) {
+                let request =
+                    target.kind === 'search'
+                        ? buildSearchRequest(target.query, { sortBy, page })
+                        : buildRequest(target, { sortBy, page });
+
+                if (target.kind !== 'collection' && category) {
+                    const withCategory = new URL(request);
+                    withCategory.searchParams.set('category', category);
+                    request = withCategory.toString();
+                }
+
+                const response = await fetchJson(client, request, { market: target.market, siteHost });
+                if (response.notFound) {
+                    throw new InputError(
+                        `DealSeek has no ${label}. Check the URL or collection slug and try again.`,
+                    );
+                }
+                if (!response.deals.length) break;
+
+                const pageRows = [];
+                for (const deal of response.deals) {
+                    if (totalSaved + pageRows.length >= maxItems) break;
+                    const row = normalizeDeal(deal, {
+                        market: target.market,
+                        currency: response.currency,
+                        marketplaceId: response.marketplaceId,
+                        siteHost,
+                    });
+                    if (!row) continue;
+
+                    const key = row.dealId || row.asin;
+                    if (seenDeals.has(key) || !passesFilters(row, filters)) continue;
+
+                    seenDeals.add(key);
+                    pageRows.push(row);
+                }
+
+                // Push every finished page so a later failure cannot lose earlier progress.
+                if (pageRows.length) {
+                    await Dataset.pushData(sortRows(pageRows, sortBy));
+                    totalSaved += pageRows.length;
+                    log.info(`Saved ${pageRows.length} deal(s) from ${label}. Total: ${totalSaved}/${maxItems}`);
+                }
+
+                if (totalSaved >= maxItems) break;
+                if (response.hasNext === false || response.deals.length < pageSize) break;
+            }
         }
+    } finally {
+        await client.close();
     }
 
     if (!totalSaved) {

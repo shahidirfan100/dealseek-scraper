@@ -10,6 +10,7 @@ import {
     parseTarget,
     passesFilters,
     sortRows,
+    toProxyOptions,
 } from './dealseek.js';
 
 const rawDeal = {
@@ -91,14 +92,14 @@ describe('parseTarget', () => {
 describe('requests', () => {
     it('uses the collection endpoint for collection slugs', () => {
         const url = buildRequest({ kind: 'collection', slug: 'top_50' }, { market: 'SA', sortBy: 'discount' });
-        expect(url).toBe('https://newestdealflow.dealseek.com/collections/carousel/top_50?page=1&limit=50');
+        expect(url).toBe('https://newestdealflow.dealseek.com/collections/carousel/top_50?page=1&limit=51');
     });
 
     it('passes filters the API understands', () => {
         const brand = buildRequest({ kind: 'brand', name: 'apple' }, { market: 'US', sortBy: 'discount' });
         expect(brand).toContain('brandName=apple');
         expect(brand).toContain('sortBy=discount');
-        expect(brand).toContain('limit=100');
+        expect(brand).toContain('limit=99');
 
         const asin = buildRequest({ kind: 'asin', asin: 'B07T5BN3P2' }, { market: 'SA' });
         expect(asin).toContain('asins=B07T5BN3P2');
@@ -114,6 +115,15 @@ describe('requests', () => {
         expect(marketFromHost('uk.dealseek.com')).toBe('UK');
         expect(marketFromHost('dealseek.com')).toBe('US');
         expect(marketFromHost('www.dealseek.com')).toBe('US');
+    });
+
+    it('parses proxy URLs for the request client', () => {
+        expect(toProxyOptions()).toBeUndefined();
+        expect(toProxyOptions('http://user:p%40ss@proxy.example:8000')).toEqual({
+            server: 'http://proxy.example:8000',
+            username: 'user',
+            password: 'p@ss',
+        });
     });
 });
 
